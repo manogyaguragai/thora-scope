@@ -1,0 +1,48 @@
+/* T1001 strain warning: centred near the top of the scope aperture, above the canvas with the shell (tokens §9). */
+.strain-warning {
+  position: fixed;
+  top: calc(var(--space-6) * 2); /* below the top bar */
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: calc(var(--side-panel-width) * 2.5); /* clear of the compass */
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width) solid var(--color-warning);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-overlay);
+  color: var(--color-text);
+  font-size: var(--font-size-body);
+  line-height: 1.35;
+  pointer-events: none;
+  animation: strain-warning-in var(--motion-base) var(--ease-out);
+}
+.strain-warning[hidden] {
+  display: none;
+}
+.strain-warning-sign {
+  flex: none;
+  display: grid;
+  place-items: end center;
+  width: var(--space-3);
+  height: var(--space-3);
+  padding-bottom: 1px;
+  box-sizing: border-box;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  background: var(--color-warning);
+  color: var(--color-bg);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+@keyframes strain-warning-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .strain-warning {
+    animation: none;
+  }
+}

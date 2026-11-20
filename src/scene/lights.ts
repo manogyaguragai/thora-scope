@@ -11,6 +11,7 @@ import {
   Scene as ThreeScene,
   SphereGeometry,
   SpotLight,
+  Vector3,
 } from 'three';
 import type { Camera, Scene, Side, Texture, WebGLRenderer } from 'three';
 import { config } from '../core/config';
@@ -20,9 +21,19 @@ import { look } from './materials.config';
 const a = look.ambient;
 const ambient = new HemisphereLight(a.sky, a.ground, a.intensity);
 
-/** View change: the outside view has no headlight on the body, so the ambient is raised (intensity only). */
+let envScene: Scene | null = null; // set by setupLights (null in unit tests)
+const F = look.scopeFalloff;
+/** T900b artistic exposure falloff (scope view only), shared by every tissue program: x = on (0/1), y = start
+ *  distance (m), z = exponent. Beyond y, outgoing light × (y / d)^z on top of the headlight's inverse-square. */
+export const scopeFalloffUniforms = { uScopeFalloff: { value: new Vector3(0, F.startM, F.exponent) } };
+
+/** View change: the outside view has no headlight on the body, so the ambient is raised (intensity only). T900: in the
+ *  scope view the env fill is low too (look.env.scopeIntensity), so the headlight's inverse-square falloff reads and
+ *  the far cavity goes dark. Intensities only: no program change. */
 export function setAmbientForView(scope: boolean): void {
   ambient.intensity = scope ? a.intensity : a.outsideIntensity;
+  if (envScene) envScene.environmentIntensity = scope ? look.env.scopeIntensity : look.env.intensity;
+  scopeFalloffUniforms.uScopeFalloff.value.x = scope ? 1 : 0;
 }
 
 export function setupLights(scene: Scene, camera: Camera, renderer: WebGLRenderer): SpotLight {
@@ -39,6 +50,7 @@ export function setupLights(scene: Scene, camera: Camera, renderer: WebGLRendere
   const pmrem = new PMREMGenerator(renderer);
   scene.environment = envFrom(pmrem, config.cavityEnv);
   scene.environmentIntensity = look.env.intensity;
+  envScene = scene;
   instrumentEnv = envFrom(pmrem, instrumentLook.env);
   pmrem.dispose();
   return headlight;

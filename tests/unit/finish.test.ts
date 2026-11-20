@@ -51,7 +51,7 @@ function toIrrigated(leak: boolean): FinishState {
 describe('finish: lymph nodes', () => {
   it('11R/12R go to the specimen tray via the access incision, once', () => {
     const s = createFinishState();
-    expect(removeNode(s, 'LN_11R', 'port_camera_8ICS').ok).toBe(false);
+    expect(removeNode(s, 'LN_11R', 'port_inferior_8ICS').ok).toBe(false);
     const r = removeNode(s, 'LN_11R', C.accessPort);
     expect(kinds(r)).toEqual(['hide', 'specimen']);
     expect(removeNode(s, 'LN_11R', C.accessPort).ok).toBe(false);
@@ -123,7 +123,7 @@ describe('finish: fissure + extraction sequence', () => {
     const s0 = toBronchusClamped();
     expect(bagExtract(s0, C.accessPort).ok).toBe(false);
     const s = toLobeFree();
-    expect(bagExtract(s, 'port_retraction_8ICS').ok).toBe(false);
+    expect(bagExtract(s, 'port_anterosuperior_3ICS').ok).toBe(false);
     const r = bagExtract(s, C.accessPort);
     expect(kinds(r)).toEqual(['hide', 'specimen', 'tween', 'tween', 'flag']);
     expect(
@@ -136,11 +136,13 @@ describe('finish: fissure + extraction sequence', () => {
 
   it('chest tube is optional, after extraction, camera port with the scope elsewhere', () => {
     const s = toLobeFree();
-    expect(placeChestTube(s, C.chestTubePort, 'port_retraction_8ICS').ok).toBe(false);
+    expect(placeChestTube(s, C.chestTubePort, 'port_anterosuperior_3ICS').ok).toBe(false);
     bagExtract(s, C.accessPort);
     expect(placeChestTube(s, C.chestTubePort, C.chestTubePort).ok).toBe(false);
-    expect(placeChestTube(s, C.accessPort, 'port_retraction_8ICS').ok).toBe(false);
-    expect(flags(placeChestTube(s, C.chestTubePort, 'port_retraction_8ICS'))).toEqual(['chest_tube_placed']);
+    expect(placeChestTube(s, C.accessPort, 'port_anterosuperior_3ICS').ok).toBe(false);
+    expect(flags(placeChestTube(s, C.chestTubePort, 'port_anterosuperior_3ICS'))).toEqual([
+      'chest_tube_placed',
+    ]);
   });
 });
 

@@ -50,7 +50,7 @@ test('step cameras through the scope, smooth step change, outside view; scope dr
   expect(await page.evaluate(() => window.__sim.rig?.transitioning)).toBe(true);
   await settled(page);
   // T801: step 3 snaps through the access incision (cam_3 poseFix is out of a 70° optic's reach from the retraction port).
-  expect(await page.evaluate(() => window.__sim.state.port)).toBe('port_utility_5ICS');
+  expect(await page.evaluate(() => window.__sim.state.port)).toBe('port_anterior_5ICS');
   await expectScopeImage(page, 'qa/screenshots/scope-step3.png');
   const scope3 = await drawCalls(page);
 

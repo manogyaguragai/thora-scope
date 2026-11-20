@@ -3,8 +3,8 @@
 // through the REAL m4 paths (hotbar select, insertVia, snapTo / press / hold / withdraw, stapler fire, ring-clamp node
 // removal, fissure segments) inside asEngine() — the walkthrough input lock blocks only the user. Event-time code:
 // one engine-clock motion per move (engine.ts ticks it from the frame loop); per-frame callbacks reuse module temps.
-import { MathUtils, Quaternion, Vector3 } from 'three';
-import type { Object3D } from 'three';
+import { Line3, MathUtils, Quaternion, Vector3 } from 'three';
+import type { Mesh, Object3D } from 'three';
 import { config } from '../../core/config';
 import { ANATOMY } from '../../content/anatomy';
 import { SUB_IDS, TARGET_BY_ID } from '../../content/targets';
@@ -19,6 +19,9 @@ import type { Port } from '../../sim/ports';
 import type { ScopeRig } from '../../sim/scopeRig';
 import { startOLV, tweenTo } from '../../sim/state';
 import { asEngine } from '../../sim/walkLock';
+import { dissectionConfig } from '../../sim/dissection.config';
+import { DissectRun } from './dissectPlan';
+import { setDissectionClear } from '../../scene/materials';
 import {
   aimRig,
   centreOn,
@@ -125,6 +128,7 @@ const from = new Vector3();
 const to = new Vector3();
 const tS = new Vector3();
 const tH = new Vector3();
+const tE = new Vector3(); // T912 scope eye (reach)
 
 const portOf = (sim: Sim, id: string): Port | undefined => sim.m3?.scope.ports.find((p) => p.id === id);
 const nameOf = (s: Subject): string | null =>
@@ -325,7 +329,22 @@ function seen(sim: Sim, name: string, pleura: Vector3, v: Vector3): Vector3 | nu
   return null;
 }
 
-export function reach(sim: Sim, name: string, port: Port): Vector3 | null {
+/** T912: a point in the chest the scope sees from (its port's pleura, reach.eyeM in along the port axis). */
+export function scopeEye(sim: Sim, out: Vector3): Vector3 | null {
+  const p = sim.m3?.scope.port;
+  return p ? out.copy(p.pleura).addScaledVector(p.axis, W.reach.eyeM) : null;
+}
+
+/** T988: a fixed eye (walkthrough.config reach.eyeAt): the grasp point seen from it `angleDeg` off its line to `look`. */
+type EyeAt = (typeof W.reach.eyeAt)[string];
+
+export function reach(
+  sim: Sim,
+  name: string,
+  port: Port,
+  eye: Vector3 | null = null,
+  at?: EyeAt,
+): Vector3 | null {
   const cone = Math.cos(MathUtils.degToRad(IC.coneDeg));
   const pleura = port.pleura;
   const c = new Vector3().fromArray(TARGET_BY_ID.get(name)?.point ?? [0, 0, 0]);
@@ -337,12 +356,48 @@ export function reach(sim: Sim, name: string, port: Port): Vector3 | null {
     })
     .map((v) => ({ v, cos: v.clone().sub(pleura).normalize().dot(dir) }))
     .sort((x, y) => y.cos - x.cos);
+  const seenBy = eye ? reachSeen(sim, name, pleura, vs, eye, at) : null;
+  if (seenBy) return seenBy;
   const stride = Math.max(1, Math.floor((vs.length * W.reach.topFrac) / W.reach.tries));
   for (let i = 0; i < vs.length && i < stride * W.reach.tries; i += stride) {
     const hit = seen(sim, name, pleura, (vs[i] as { v: Vector3 }).v);
     if (hit) return hit;
   }
   return vs[0]?.v ?? null;
+}
+
+/** T912 (event time): among the points the port reaches (≤ reach.seenMax, spread over the list), the one the scope's
+ *  eye also sees nearest reach.seenAngleDeg off its line to the centre of reach.toward (the jaws beside the hilum). */
+function reachSeen(
+  sim: Sim,
+  name: string,
+  pleura: Vector3,
+  vs: readonly { v: Vector3 }[],
+  eye: Vector3,
+  at?: EyeAt,
+): Vector3 | null {
+  const R = W.reach;
+  const step = Math.max(1, Math.ceil(vs.length / R.seenMax));
+  let best: Vector3 | null = null;
+  let bestErr = Infinity;
+  const toward = new Vector3();
+  if (at) toward.fromArray(at.look).sub(eye).normalize();
+  else {
+    for (const id of R.toward) toward.add(new Vector3().fromArray(TARGET_BY_ID.get(id)?.point ?? [0, 0, 0]));
+    toward.divideScalar(R.toward.length).sub(eye).normalize();
+  }
+  const goal = MathUtils.degToRad(at?.angleDeg ?? R.seenAngleDeg);
+  for (let i = 0; i < vs.length; i += step) {
+    const p = seen(sim, name, pleura, (vs[i] as { v: Vector3 }).v);
+    const look = p && seen(sim, name, eye, p);
+    if (!p || !look || look.distanceTo(p) > R.eyeTolM) continue;
+    const err = Math.abs(tA.subVectors(p, eye).normalize().angleTo(toward) - goal);
+    if (err < bestErr) {
+      bestErr = err;
+      best = p;
+    }
+  }
+  return best;
 }
 
 /** Points of layer `name` the instrument reaches from `pleura` within sweep.radiusM of `centre` (≤ sweep.tries rays). */
@@ -528,7 +583,13 @@ function pointOn(c: ShotCtx, t: Subject, port: Port, out: Vector3): string | nul
     return c.bedNode ?? BRONCHUS;
   }
   const name = nameOf(t);
-  const p = name ? reach(c.sim(), name, port) : null;
+  const at = W.reach.eyeAt[c.beatKey];
+  const eye = at
+    ? tE.fromArray(at.eye)
+    : W.reach.scopeSees.includes(c.beatKey)
+      ? scopeEye(c.sim(), tE)
+      : null;
+  const p = name ? reach(c.sim(), name, port, eye, at) : null;
   if (!name || !p) return null;
   out.copy(p);
   return name;
@@ -601,7 +662,8 @@ async function insert(c: ShotCtx, tool: string, sub: string | undefined, portId:
   });
   if (!ok) return STOPPED;
   loadRig(s, Fo);
-  const set = c.framer.set(t);
+  // T912: a hint `as` frames another subject's pose (a hand-off grasper on the whole lobe: the hilum view).
+  const set = c.framer.set(asOf(c, t));
   searchPose(c.framer, s, s.port.id, set, ctl.tipPos, c.framing, c.beatKey);
   saveRig(s, B);
   loadRig(s, Fo);
@@ -700,7 +762,14 @@ async function sweep(c: ShotCtx, ms: number, strokes: number): Promise<string> {
   const blunt = m4.tool === 'peanut';
   const area = layer ? openingPoints(sim, name, centre, raw) : raw.map((p, i) => ({ p, i }));
   let painted = 0;
+  // T961b: the peanut is on the tissue for the whole stroke: stain it by the beat's own time (e × ms), so a played,
+  // fast-forwarded or seek-replayed sweep ends equally stained (the sim's contact sampling misses most of a fast stroke).
+  let stainedE = 0;
   const ok = await c.k.move(c.k.dur(ms), (e) => {
+    if (blunt && e > stainedE) {
+      m4.inst.stainPeanut((e - stainedE) * ms);
+      stainedE = e;
+    }
     const u = (e * strokes) % 2;
     const f = (u > 1 ? 2 - u : u) * n;
     const i = Math.min(n - 1, Math.floor(f));
@@ -715,6 +784,134 @@ async function sweep(c: ShotCtx, ms: number, strokes: number): Promise<string> {
   m4.cuts.lift();
   asEngine(() => m4.press(false));
   return ok ? 'ok' : STOPPED;
+}
+
+// ── T1002 guided peanut dissection (HILUM_SLICE_B §B4) ──
+const DP = W.dissect;
+const HILUM_KEY = 'retract_hilum';
+/** Layer 3 (connective strands): opened through the stage A cut field (T842). */
+const STRANDS_LAYER = 'hilar_connective_tissue';
+/** Built on first use (event time), reused by every dissection beat; the seek replay has its own run. */
+let dRun: DissectRun | null = null;
+let rRun: DissectRun | null = null;
+const meshNamed = (sim: Sim, name: string): Mesh | null => {
+  const named = (m: Object3D): boolean => {
+    for (let o: Object3D | null = m; o; o = o.parent) if (o.name === name) return true;
+    return false;
+  };
+  return sim.m3?.picker.meshes.find(named) ?? null;
+};
+function newRun(sim: Sim): DissectRun | null {
+  const m4 = sim.m4;
+  if (!m4) return null;
+  const sheet = meshNamed(sim, dissectionConfig.layers[0] ?? '');
+  return new DissectRun(
+    m4.dissection,
+    () => m4.veinChain?.core ?? null,
+    sheet,
+    meshNamed(sim, STRANDS_LAYER),
+  );
+}
+function dissectRun(sim: Sim): DissectRun | null {
+  return (dRun ??= newRun(sim));
+}
+
+/** T1002c seek replay, spread over frames (tickReplay from the engine's frame tick): plans still to run. */
+const replayQueue: string[] = [];
+let replaySim: Sim | null = null;
+/** Seek (event time): queue dissection plans for replay on the next frames (masks, vein freedom; the limit follows). */
+export function replayDissect(sim: Sim, keys: readonly string[]): void {
+  replayQueue.length = 0;
+  rRun?.build('');
+  if (keys.length === 0) return;
+  replaySim = sim;
+  replayQueue.push(...keys);
+}
+/** Per frame (engine tick): at most dissect.perFrame replay samples (allocation-free between plans). */
+export function tickReplay(): void {
+  const sim = replaySim;
+  if (!sim) return;
+  const r = (rRun ??= newRun(sim));
+  if (!r) return;
+  if (r.left === 0) {
+    sim.m4?.dissection.lift();
+    const k = replayQueue.shift();
+    if (k === undefined) {
+      replaySim = null;
+      return;
+    }
+    r.build(k);
+  }
+  r.step(DP.perFrame);
+}
+const replayIdle = (): boolean => replaySim === null;
+
+/** T1002c: clear the fade (seek / leaving Guided): the masks alone decide again. */
+export function resetDissectFade(): void {
+  setDissectionClear(0);
+}
+
+/** T1002: plan `key` sampled over the beat (≤ dissect.perFrame a frame, the rest on later frames), the peanut tip
+ *  following the samples; with `follow` the held lobe comes back as the reflection limit rises. */
+async function dissectSweep(c: ShotCtx, ms: number, key: string): Promise<string> {
+  const sim = c.sim();
+  const m4 = sim.m4 as M4;
+  const ctl = m4.control;
+  // A seek's replay finishes first (one stroke path at a time: the dissection bridges consecutive samples).
+  if (!(await c.k.until(replayIdle, W.waitMs))) return STOPPED;
+  const r = dissectRun(sim);
+  if (!r?.build(key)) return `dissection plan ${key}: nothing to stroke`;
+  const openStrand = (p: Vector3): void => {
+    m4.cuts.lift(); // one disc per point
+    m4.cuts.touch(STRANDS_LAYER, p, 0, true);
+  };
+  const st = sim.state;
+  const follow = r.plan?.follow === true;
+  let to = st[HILUM_KEY];
+  const followLimit = (): void => {
+    const lim = m4.dissection.limit;
+    if (!follow || lim < to + DP.followMin) return;
+    to = lim;
+    tweenTo(st, HILUM_KEY, lim, c.k.dur(DP.followMs));
+  };
+  const blunt = m4.tool === 'peanut';
+  let stainedE = 0;
+  let lastE = -1;
+  const frame = (e: number, want: number): void => {
+    if (e === lastE) return; // paused: no samples
+    lastE = e;
+    if (blunt && e > stainedE) {
+      m4.inst.stainPeanut((e - stainedE) * ms);
+      stainedE = e;
+    }
+    if (want > 0 && r.step(Math.min(want, DP.perFrame)) > 0) ctl.aimAt(r.tip);
+    const sw = Math.round(e * (r.strands.length / 3)) - r.strandsDone;
+    if (sw > 0) r.stepStrands(Math.min(sw, DP.strandsPerFrame), openStrand);
+    followLimit();
+  };
+  asEngine(() => m4.press(true));
+  let ok = await c.k.move(c.k.dur(ms), (e) => frame(e, Math.round(e * r.total) - r.done));
+  // The rest (fast-forward / a short beat): perFrame a frame, one short engine move per frame.
+  while (ok && (r.left > 0 || r.strandsLeft > 0)) {
+    lastE = -1;
+    ok = await c.k.move(DP.drainMs, (e) => {
+      frame(e, DP.perFrame);
+      r.stepStrands(DP.strandsPerFrame, openStrand);
+    });
+  }
+  m4.cuts.lift();
+  m4.dissection.lift();
+  asEngine(() => m4.press(false));
+  if (!ok) return STOPPED;
+  // Shares + limit update (dissection.shareIntervalMs, real time), then the lobe settles at the new limit.
+  const t = performance.now() + DP.settleMs;
+  if (!(await c.k.until(() => performance.now() >= t))) return STOPPED;
+  followLimit();
+  // T1002c: the remaining fascia cleared: the residue (slivers along UV seams) fades out with the lobe settling.
+  const fadeAt = r.plan?.fadeAt;
+  if (fadeAt !== undefined && m4.dissection.totalShare >= fadeAt)
+    if (!(await c.k.move(c.k.dur(DP.fadeMs), (e) => setDissectionClear(e)))) return STOPPED;
+  return (await c.k.until(() => !st.tweens[HILUM_KEY].active)) ? 'ok' : STOPPED;
 }
 
 async function fire(c: ShotCtx, target: string): Promise<string> {
@@ -769,6 +966,43 @@ async function node(c: ShotCtx): Promise<string> {
   return m4.samples.length > n ? 'ok' : m4.lastToast;
 }
 
+const LENS = interactionConfig.lens;
+const pathA = new Line3(); // T988c: the stapler's next shaft (port → segment + head)
+const pathB = new Line3(); // T988c: its tip's move (current tip → segment)
+const fovRef = { fov: 0 };
+/** T988c: before the stapler in hand re-aims from `tip` to `at`, draw the lens back along its shaft until it is clear
+ *  (interactionConfig.lens) of that path: the rig's own lens exclusion runs after the instrument has moved (one frame
+ *  with the jaws on the lens). False when stopped. */
+async function lensClearOf(c: ShotCtx, tip: Vector3, at: Vector3): Promise<boolean> {
+  const sim = c.sim();
+  const s = sim.m3?.scope;
+  const port = sim.m4?.control.port;
+  if (!s || !port) return true;
+  const clear = (LENS.clearM.stapler ?? LENS.defaultClearM) + LENS.stepM;
+  tDir.subVectors(at, port.pleura);
+  const len = tDir.length();
+  if (len <= LENS.portSkipM) return true;
+  tDir.divideScalar(len);
+  pathA.start.copy(port.pleura).addScaledVector(tDir, LENS.portSkipM);
+  pathA.end.copy(at).addScaledVector(tDir, instrumentGeom.stapler.headLength);
+  pathB.set(tip, at);
+  s.writePose(tS, tQ, fovRef);
+  tS.sub(s.port.pleura).normalize();
+  let d = 0;
+  for (; d <= s.depth; d += LENS.stepM) {
+    tA.copy(s.port.pleura).addScaledVector(tS, d);
+    if (
+      pathA.closestPointToPoint(tA, true, tB).distanceTo(tA) < clear ||
+      pathB.closestPointToPoint(tA, true, tB).distanceTo(tA) < clear
+    )
+      break;
+  }
+  if (d > s.depth) return true;
+  saveRig(s, B);
+  B.depth = Math.max(RIG.depthM.min, d - LENS.stepM);
+  return easeTo(c, B, W.segmentLensMs);
+}
+
 /** Step 7: stapler (inserted through `port` on the first) to the next guide segment, fire, wait. */
 async function segment(c: ShotCtx, port: PortId): Promise<string> {
   const sim = c.sim();
@@ -781,7 +1015,7 @@ async function segment(c: ShotCtx, port: PortId): Promise<string> {
   if (m4.tool !== 'stapler') {
     const r = await insert(c, 'stapler', 'parenchyma', port, lobe);
     if (r !== 'ok') return r;
-  }
+  } else if (!(await lensClearOf(c, m4.control.tipPos, at))) return STOPPED;
   const r = asEngine(() => m4.snapTo(lobe, at));
   if (r !== 'ok') return r;
   if (!(await c.k.until(() => m4.control.phase === 'placed', W.waitMs))) return STOPPED;
@@ -976,10 +1210,14 @@ export async function act(c: ShotCtx, a: Act, ms: number): Promise<string> {
     case 'handoff': {
       // R1: the new grasper takes the lung BEFORE the old one visibly withdraws; the keys never relax (no tween).
       const old = m4.occupancy.holds.find((x) => x.target === nameOf(a.target) && x.port !== a.port);
+      // T912: the push-in pose also keeps the old grasper's jaws in view (both graspers on the lobe).
+      const want = c.framer.wantHeld;
+      c.framer.wantHeld = true;
       const r = await insert(c, 'grasper', 'retractor', a.port, a.target);
+      c.framer.wantHeld = want;
       if (r !== 'ok') return r;
       if (asEngine(() => m4.press(true)) !== 'ok') return m4.lastToast;
-      if (!(await c.k.wait(W.beatMs / 2))) return STOPPED;
+      if (!(await c.k.wait(W.handoffHoldMs))) return STOPPED;
       if (old && !(await heldOut(c, old.port, old.target))) return STOPPED;
       asEngine(() => m4.hold());
       return 'ok';
@@ -988,6 +1226,7 @@ export async function act(c: ShotCtx, a: Act, ms: number): Promise<string> {
       if (asEngine(() => m4.press(true)) !== 'ok') return m4.lastToast;
       const t = ms || W.graspMs;
       if (a.key) tweenTo(sim.state, a.key, a.to ?? 1, c.k.dur(t));
+      if (a.also) tweenTo(sim.state, a.also, a.to ?? 1, c.k.dur(t));
       if (!(await c.k.wait(t))) return STOPPED;
       if (a.hold) asEngine(() => m4.hold());
       return 'ok';
@@ -1002,6 +1241,7 @@ export async function act(c: ShotCtx, a: Act, ms: number): Promise<string> {
       return !h || (await heldOut(c, h.port, h.target)) ? 'ok' : STOPPED;
     }
     case 'sweep':
+      if (a.dissect) return dissectSweep(c, ms || W.sweep.ms, a.dissect);
       return sweep(c, ms || W.sweep.ms, a.strokes ?? W.sweep.strokes);
     case 'close':
       asEngine(() => (m4.press(true), m4.press(false)));
@@ -1045,9 +1285,19 @@ export async function act(c: ShotCtx, a: Act, ms: number): Promise<string> {
     }
     case 'bag':
       return bag(c);
-    case 'pose':
-      tweenTo(sim.state, a.key, a.to, c.k.dur(Math.min(ms || config.steps.stateMs, config.steps.stateMs)));
+    case 'pose': {
+      // T1002: `limit` = no further than the dissection's reflection limit (B4: the lobe comes back only as far as
+      // the cleared fascia allows).
+      if (a.limit && a.key === HILUM_KEY) {
+        // A seek replays the strokes on this frame: the limit follows after the next share update.
+        if (!(await c.k.until(replayIdle, W.waitMs))) return STOPPED;
+        const t = performance.now() + DP.settleMs;
+        if (!(await c.k.until(() => performance.now() >= t))) return STOPPED;
+      }
+      const to = a.limit && a.key === HILUM_KEY ? Math.min(a.to, m4.dissection.limit) : a.to;
+      tweenTo(sim.state, a.key, to, c.k.dur(Math.min(ms || config.steps.stateMs, config.steps.stateMs)));
       return 'ok';
+    }
     case 'set':
       Object.assign(m4.finish, a.finish);
       return 'ok';
@@ -1055,10 +1305,13 @@ export async function act(c: ShotCtx, a: Act, ms: number): Promise<string> {
 }
 
 /** Seek: a holding grasper placed instantly in its port on `target` (retract keys are set by the engine). */
-export function placeHold(sim: Sim, port: PortId, target: string): boolean {
+export function placeHold(sim: Sim, port: PortId, target: string, scopeSees = false, eyeAt?: EyeAt): boolean {
   const p = portOf(sim, port);
   const m4 = sim.m4;
   if (!p || !m4) return false;
-  const at = reach(sim, target, p) ?? new Vector3().fromArray(TARGET_BY_ID.get(target)?.point ?? [0, 0, 0]);
+  const eye = eyeAt ? tE.fromArray(eyeAt.eye) : scopeSees ? scopeEye(sim, tE) : null;
+  const at =
+    reach(sim, target, p, eye, eyeAt) ??
+    new Vector3().fromArray(TARGET_BY_ID.get(target)?.point ?? [0, 0, 0]);
   return m4.walk.hold('grasper' as ToolId, 'retractor', port, target, at);
 }

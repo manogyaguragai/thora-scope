@@ -6,9 +6,9 @@ import type { Page } from '@playwright/test';
 // 0 new shader programs after ready.
 test.use({ viewport: { width: 1280, height: 720 } });
 
-const CAM = 'port_camera_8ICS';
-const ANT = 'port_retraction_8ICS'; // posterior port (ADR-004)
-const UTIL = 'port_utility_5ICS';
+const INF = 'port_inferior_8ICS';
+const ASUP = 'port_anterosuperior_3ICS';
+const ANT = 'port_anterior_5ICS';
 
 const sim = <T>(page: Page, fn: () => T): Promise<T> => page.evaluate(fn);
 const tip = (page: Page): Promise<number[]> =>
@@ -90,16 +90,16 @@ test('T850 insert via each port, right-click park, tissue stop + lung push, LN s
   const before = await sim(page, () => window.__perf.programs);
 
   // Scope into the access incision (room for one instrument beside it): every port is open to the grasper.
-  await sim(page, () => window.__sim.m3?.moveScope('port_utility_5ICS'));
+  await sim(page, () => window.__sim.m3?.moveScope('port_anterior_5ICS'));
   await page.keyboard.press('Digit2');
   await expect(page.locator('.port-picker')).toBeVisible();
   await expect(page.locator('.port-pick')).toHaveCount(3);
   const box = await page.locator('canvas[data-engine]').boundingBox();
   const [cx, cy] = [(box?.x ?? 0) + (box?.width ?? 0) / 2, (box?.y ?? 0) + (box?.height ?? 0) / 2];
   for (const [id, key] of [
-    [CAM, ''],
-    [ANT, 'KeyN'],
-    [UTIL, ''],
+    [INF, ''],
+    [ASUP, 'KeyN'],
+    [ANT, ''],
   ] as const) {
     if (key) await page.keyboard.press(key);
     else await page.click(`.port-pick[data-port=${id}]`);
@@ -111,7 +111,7 @@ test('T850 insert via each port, right-click park, tissue stop + lung push, LN s
   }
 
   // Right click parks: the cursor moves, the tool stays; re-selecting it (hotbar) resumes following.
-  await page.click(`.port-pick[data-port=${ANT}]`);
+  await page.click(`.port-pick[data-port=${ASUP}]`);
   await page.mouse.move(cx, cy);
   await page.waitForTimeout(500);
   await page.mouse.click(cx, cy, { button: 'right' });
@@ -128,17 +128,17 @@ test('T850 insert via each port, right-click park, tissue stop + lung push, LN s
   expect(gap(await tip(page), held)).toBeGreaterThan(1e-3);
 
   // A full port is greyed with its reason: scope back to the camera port.
-  await sim(page, () => window.__sim.m3?.moveScope('port_camera_8ICS'));
-  await expect(page.locator(`.port-pick[data-port=${CAM}]`)).toHaveAttribute('aria-disabled', 'true');
-  await expect(page.locator(`.port-pick[data-port=${CAM}]`)).toHaveAttribute('title', /full/);
-  await page.click(`.port-pick[data-port=${ANT}]`);
+  await sim(page, () => window.__sim.m3?.moveScope('port_inferior_8ICS'));
+  await expect(page.locator(`.port-pick[data-port=${INF}]`)).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.locator(`.port-pick[data-port=${INF}]`)).toHaveAttribute('title', /full/);
+  await page.click(`.port-pick[data-port=${ASUP}]`);
 
   // Chest wall: never past it. Lung: pressed in, it indents (uniform > 0) and the tip stays within the indent.
   const wall = await pressInto(page, 'chest', 0.03);
-  expect(wall, 'a chest-wall direction from the posterior port').not.toBeNull();
+  expect(wall, 'a chest-wall direction from the anterior-superior port').not.toBeNull();
   expect(wall?.tipDepth ?? Infinity).toBeLessThanOrEqual((wall?.surface ?? 0) + 1e-4);
   const lung = await pressInto(page, 'lung', 0.03);
-  expect(lung, 'a lung direction from the posterior port').not.toBeNull();
+  expect(lung, 'a lung direction from the anterior-superior port').not.toBeNull();
   expect(lung?.uniform ?? 0).toBeGreaterThan(0);
   expect(lung?.push ?? 0).toBeGreaterThan(0);
   expect((lung?.tipDepth ?? Infinity) - (lung?.surface ?? 0)).toBeLessThanOrEqual((lung?.push ?? 0) + 1e-4);
@@ -147,7 +147,7 @@ test('T850 insert via each port, right-click park, tissue stop + lung push, LN s
   // Lymph node: grasped (ring forceps, access incision) → "Record sample" → toast, listed, gone from the tip.
   await sim(page, () => window.__sim.setStep(4, true));
   const placed = await page.evaluate(
-    () => window.__sim.placeTool?.('grasper', 'LN_11R', 'ring', 'port_utility_5ICS') ?? 'no helper',
+    () => window.__sim.placeTool?.('grasper', 'LN_11R', 'ring', 'port_anterior_5ICS') ?? 'no helper',
   );
   expect(placed).toBe('ok');
   expect(await sim(page, () => window.__sim.m4?.press(true))).toBe('ok');

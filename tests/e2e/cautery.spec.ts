@@ -12,6 +12,10 @@ const SWEEP_STEPS = 12;
 const SCOPE_IN_M = 0; // scope pushed in for the sweep screenshots
 const CONTACT_CLEAR_M = 0.006; // free space: nothing this close to the tip (> cautery.config contact.distM)
 const WITHDRAW_STEP_M = 0.005; // wheel-back increment while looking for free space
+// T1019: the 5:4 scope image spans only |NDC x| < ~0.7 of the 16:9 viewport; a run outside it sweeps the black mask.
+const RUN_MAX_NDC_X = 0.6;
+const LOOK_STEP = 0.04; // NDC grid step of the look-through count
+const PATH_PAD_PX = 3; // crop margin round the tip's swept screen path
 
 async function boot(page: Page, url: string): Promise<{ errors: string[]; programs: () => Promise<number> }> {
   const errors: string[] = [];
@@ -57,23 +61,32 @@ test('cautery in free space: energy on, but no smoke, char, haze or dissection',
   test.setTimeout(180_000); // SwiftShader
   const { errors, programs } = await boot(page, '/?mode=explore&view=scope&step=2');
   const before = await programs();
-  expect(await page.evaluate(() => window.__sim.placeTool?.('cautery', 'hilar_connective_tissue'))).toBe(
-    'ok',
-  );
   // Wheel back until no surface is within contact range of the tip (on v8 the shaft from the access incision crosses
-  // the CT mediastinal fat, so a fixed withdrawal can land the tip on tissue).
-  const free = await page.evaluate(
-    ({ distM, stepM }) => {
-      const { m3, m4 } = window.__sim;
-      if (!m3 || !m4) return false;
-      for (let i = 0; i < 40; i++) {
-        if (!m3.picker.nearest(m4.control.tipPos, distM)) return true;
-        m4.control.insert(-stepM);
-      }
-      return false;
-    },
-    { distM: CONTACT_CLEAR_M, stepM: WITHDRAW_STEP_M },
-  );
+  // the CT mediastinal fat, so a fixed withdrawal can land the tip on tissue). T1000 re-baseline: on v10 the
+  // anterosuperior shaft lies along mediastinal_surface down to the port's minimum depth, so try each port in turn.
+  let free = false;
+  for (const port of ['port_anterosuperior_3ICS', 'port_anterior_5ICS', 'port_inferior_8ICS']) {
+    if (
+      (await page.evaluate(
+        (p) => window.__sim.placeTool?.('cautery', 'hilar_connective_tissue', undefined, p),
+        port,
+      )) !== 'ok'
+    )
+      continue;
+    free = await page.evaluate(
+      ({ distM, stepM }) => {
+        const { m3, m4 } = window.__sim;
+        if (!m3 || !m4) return false;
+        for (let i = 0; i < 40; i++) {
+          if (!m3.picker.nearest(m4.control.tipPos, distM)) return true;
+          m4.control.insert(-stepM);
+        }
+        return false;
+      },
+      { distM: CONTACT_CLEAR_M, stepM: WITHDRAW_STEP_M },
+    );
+    if (free) break;
+  }
   expect(free).toBe(true);
   expect(await page.evaluate(() => window.__sim.m4?.press(true))).toBe('ok');
   await page.waitForTimeout(HOLD_MS);
@@ -89,12 +102,13 @@ test('cautery in free space: energy on, but no smoke, char, haze or dissection',
 /** Longest straight run (rows + columns of an NDC grid) where the scope sees `prefix` meshes; null if none. */
 const findRun = (page: Page, prefix: string) =>
   page.evaluate(
-    ({ prefix, step }) => {
+    ({ prefix, step, maxX }) => {
       const { m3, rig } = window.__sim;
       if (!m3 || !rig) return null;
       const n = Math.round(1.6 / step);
       const at = (i: number, j: number): boolean =>
-        m3.picker.pick(-0.8 + i * step, -0.8 + j * step, rig.camera)?.nodeName.startsWith(prefix) ?? false;
+        Math.abs(-0.8 + i * step) <= maxX &&
+        (m3.picker.pick(-0.8 + i * step, -0.8 + j * step, rig.camera)?.nodeName.startsWith(prefix) ?? false);
       const grid = Array.from({ length: n + 1 }, (_, i) => Array.from({ length: n + 1 }, (_, j) => at(i, j)));
       let best = { len: 0, i: 0, j: 0, di: 0, dj: 0 };
       for (const [di, dj] of [
@@ -115,7 +129,24 @@ const findRun = (page: Page, prefix: string) =>
       // Trim one cell at each end: the path stays on the layer.
       return { from: ndc(1), to: ndc(best.len - 2), cells: best.len };
     },
-    { prefix, step: 0.025 },
+    { prefix, step: 0.025, maxX: RUN_MAX_NDC_X },
+  );
+
+/** Grid cells (NDC, `LOOK_STEP`) whose raw pick hits a `prefix` layer but whose pick looks through an opening in it. */
+const lookThrough = (page: Page, prefix: string) =>
+  page.evaluate(
+    ({ prefix, step }) => {
+      const { m3, rig } = window.__sim;
+      if (!m3 || !rig) return -1;
+      let n = 0;
+      for (let x = -1 + step; x < 1; x += step)
+        for (let y = -1 + step; y < 1; y += step) {
+          if (!m3.picker.pick(x, y, rig.camera, true)?.nodeName.startsWith(prefix)) continue;
+          if (!(m3.picker.pick(x, y, rig.camera)?.nodeName.startsWith(prefix) ?? false)) n++;
+        }
+      return n;
+    },
+    { prefix, step: LOOK_STEP },
   );
 
 const toPx = ([x, y]: [number, number]) => ({ x: ((x + 1) / 2) * 1280, y: ((1 - y) / 2) * 720 });
@@ -139,6 +170,8 @@ test('cautery contact sweep opens the hilar pleura (v7 sheet): openings, smoke, 
   const b = toPx(run.to);
   await frames(page);
   const pre = await page.screenshot({ path: 'qa/screenshots/cautery-dissection-before.png' });
+  const throughBefore = await lookThrough(page, 'mediastinal_pleura_hilum');
+  const shareBefore = await page.evaluate(() => window.__sim.m4?.dissection.totalShare ?? 0);
 
   // Cautery in hand, tip snapped onto the start of the run (the scope stays on the step view).
   const placed = await page.evaluate(async ([x, y]) => {
@@ -164,11 +197,21 @@ test('cautery contact sweep opens the hilar pleura (v7 sheet): openings, smoke, 
   const touch = await fxState(page);
   expect(touch.contact).toBe(true);
   expect(touch.cuts).toBeGreaterThan(0);
-  // Drag while energised: the hook rides the layer along the run.
+  // Drag while energised: the hook rides the layer along the run. T1019: the shaft's reach (port pivot) keeps the tip
+  // off the cursor ray, so the openings follow the tip, not the cursor: record the tip's screen path (NDC).
+  const tipPath: [number, number][] = [];
   for (let i = 0; i <= SWEEP_STEPS; i++) {
     const t = i / SWEEP_STEPS;
     await page.mouse.move(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
     await frames(page);
+    tipPath.push(
+      await page.evaluate(() => {
+        const { m4, rig } = window.__sim;
+        if (!m4 || !rig) return [0, 0] as [number, number];
+        const p = m4.control.tipPos.clone().project(rig.camera);
+        return [p.x, p.y] as [number, number];
+      }),
+    );
   }
   await page.waitForTimeout(HOLD_MS);
   const on = await fxState(page);
@@ -187,23 +230,26 @@ test('cautery contact sweep opens the hilar pleura (v7 sheet): openings, smoke, 
   await frames(page, 3);
   const post = await page.screenshot({ path: 'qa/screenshots/cautery-dissection-after.png' });
 
-  // The swept path changed (opened layer + coagulated rim) and a click there reaches the structure beneath.
+  // The swept (tip) path changed (opened layer + coagulated rim) and a click there reaches the structure beneath.
+  const px = tipPath.map(toPx);
+  const xs = px.map((p) => p.x);
+  const ys = px.map((p) => p.y);
+  const left = Math.max(0, Math.round(Math.min(...xs)) - PATH_PAD_PX);
+  const top = Math.max(0, Math.round(Math.min(...ys)) - PATH_PAD_PX);
   const box = {
-    left: Math.round(Math.min(a.x, b.x)) - 3,
-    top: Math.round(Math.min(a.y, b.y)) - 3,
-    width: Math.round(Math.abs(b.x - a.x)) + 6,
-    height: Math.round(Math.abs(b.y - a.y)) + 6,
+    left,
+    top,
+    width: Math.min(1280 - left, Math.round(Math.max(...xs)) + PATH_PAD_PX - left),
+    height: Math.min(720 - top, Math.round(Math.max(...ys)) + PATH_PAD_PX - top),
   };
   const m0 = await mean(pre, box.left, box.top, box.width, box.height);
   const m1 = await mean(post, box.left, box.top, box.width, box.height);
   expect(Math.max(...m0.map((v, i) => Math.abs(v - (m1[i] ?? v))))).toBeGreaterThan(6);
-  const mid: [number, number] = [(run.from[0] + run.to[0]) / 2, (run.from[1] + run.to[1]) / 2];
-  const through = await page.evaluate(([x, y]) => {
-    const { m3, rig } = window.__sim;
-    return rig ? (m3?.picker.pick(x, y, rig.camera)?.nodeName ?? null) : null;
-  }, mid);
-  expect(through).not.toBeNull();
-  expect(through).not.toMatch(/^mediastinal_pleura_hilum/);
+  // T1019 re-baseline (B4): the hook contacts the sheet where the shaft reaches (beside the cursor ray), so the opening
+  // is not exactly under the swept cursor; picks that hit the sheet raw but look through it now exist (none before),
+  // and the cautery strokes reached the dissection masks (Q18: explore = outside Guided).
+  expect(await lookThrough(page, 'mediastinal_pleura_hilum')).toBeGreaterThan(throughBefore);
+  expect(await page.evaluate(() => window.__sim.m4?.dissection.totalShare ?? 0)).toBeGreaterThan(shareBefore);
   await page.waitForFunction(() => window.__vitals?.interference === false, null, { timeout: 500 });
   expect(await programs()).toBe(before);
   expect(errors).toEqual([]);
@@ -239,7 +285,14 @@ test('practice: energised contact on a minor bleed seals it ("Bleeding controlle
   await page.waitForFunction(() => window.__sim.m5?.complications?.activeBleeds === 0, null, {
     timeout: 120_000,
   });
-  expect(await page.evaluate(() => window.__sim.m5?.complications?.coagulated)).toBe(1);
+  // T1000 re-baseline: on v10 the cautery shaft from the default port also over-stretches the middle lobe vein chain
+  // at the step-3 pose (a second minor over-traction bleed under the tip, sealed by the same contact), so the
+  // encircle tear's own seal is checked rather than a total of 1.
+  const log = await page.evaluate(() => window.__sim.m5?.complications?.log ?? []);
+  expect(log.some((e) => e.type === 'bleed-controlled' && e.target === 'middle_lobe_artery_A4')).toBe(true);
+  expect(await page.evaluate(() => window.__sim.m5?.complications?.coagulated ?? 0)).toBeGreaterThanOrEqual(
+    1,
+  );
   expect(await page.evaluate(() => window.__sim.m4?.lastToast)).toMatch(/^Bleeding controlled/);
   await page.evaluate(() => window.__sim.m4?.press(false));
   expect(await programs()).toBe(before);

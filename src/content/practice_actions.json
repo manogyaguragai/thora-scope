@@ -29,8 +29,8 @@
       "subOption": "retractor",
       "action": "retract",
       "port": {
-        "preferred": "port_retraction_8ICS",
-        "allowed": ["port_retraction_8ICS"]
+        "preferred": "port_inferior_8ICS",
+        "allowed": ["port_inferior_8ICS"]
       },
       "targets": ["lung_upper_lobe_right"],
       "prerequisites": ["PA01"],
@@ -54,7 +54,7 @@
           "targets": ["lung_upper_lobe_right"]
         }
       ],
-      "note": "Grasper (2) through the posterior port: grasp the upper lobe, lift the lung back and hold it (G)."
+      "note": "Scope in the anterior port (Shift+P), then the grasper (2) through the inferior port: grasp the upper lobe, lift the lung back and hold it (G)."
     },
     {
       "id": "PA03",
@@ -63,8 +63,8 @@
       "subOption": null,
       "action": "dissect",
       "port": {
-        "preferred": "port_utility_5ICS",
-        "allowed": ["port_utility_5ICS"]
+        "preferred": "port_anterosuperior_3ICS",
+        "allowed": ["port_anterosuperior_3ICS"]
       },
       "targets": ["phrenic_nerve_right"],
       "prerequisites": ["PA02"],
@@ -74,17 +74,17 @@
       "video": "1:01",
       "optional": false,
       "weight": 1,
-      "note": "Peanut (4) through the access incision: ease the phrenic nerve forward; never energy on the nerve."
+      "note": "Peanut (4) through the anterior-superior port: ease the phrenic nerve forward; never energy on the nerve."
     },
     {
       "id": "PA04",
       "step": 2,
-      "tool": "cautery",
+      "tool": "peanut",
       "subOption": null,
       "action": "dissect",
       "port": {
-        "preferred": "port_utility_5ICS",
-        "allowed": ["port_utility_5ICS"]
+        "preferred": "port_anterosuperior_3ICS",
+        "allowed": ["port_anterosuperior_3ICS"]
       },
       "targets": ["mediastinal_pleura_hilum"],
       "prerequisites": ["PA03"],
@@ -97,22 +97,23 @@
       "weight": 1,
       "alternatives": [
         {
-          "tool": "peanut",
+          "tool": "cautery",
           "subOption": null,
           "targets": ["mediastinal_pleura_hilum"]
         }
       ],
-      "note": "Cautery (5): open the mediastinal pleura over the superior pulmonary vein and middle lobe vein."
+      "doneWhen": "sheetOverVein",
+      "note": "Peanut (4) through the anterior-superior port: start in the middle of the thin sheet where the vein shows through, and open it over and around the vein (cautery works too, but keep it off the vein)."
     },
     {
       "id": "PA05",
       "step": 3,
-      "tool": "cautery",
+      "tool": "peanut",
       "subOption": null,
       "action": "dissect",
       "port": {
-        "preferred": "port_utility_5ICS",
-        "allowed": ["port_utility_5ICS"]
+        "preferred": "port_anterosuperior_3ICS",
+        "allowed": ["port_anterosuperior_3ICS"]
       },
       "targets": ["hilar_connective_tissue"],
       "prerequisites": ["PA04"],
@@ -124,12 +125,13 @@
       "weight": 1,
       "alternatives": [
         {
-          "tool": "peanut",
+          "tool": "cautery",
           "subOption": null,
           "targets": ["hilar_connective_tissue"]
         }
       ],
-      "note": "Cautery (5): divide the fine strands around the middle lobe vein until V4 and V5 stand free."
+      "doneWhen": "fatOverVein",
+      "note": "Peanut (4): sweep the fat out from under the opened sheet, along the middle lobe vein, until its wall is bare."
     },
     {
       "id": "PA06",
@@ -158,10 +160,10 @@
       "subOption": null,
       "action": "encircle",
       "port": {
-        "preferred": "port_utility_5ICS",
-        "allowed": ["port_utility_5ICS"]
+        "preferred": "port_anterosuperior_3ICS",
+        "allowed": ["port_anterosuperior_3ICS"]
       },
-      "targets": ["middle_lobe_vein"],
+      "targets": ["middle_lobe_vein", "middle_lobe_vein_V4", "middle_lobe_vein_V5"],
       "prerequisites": ["PA05"],
       "result": {
         "flags": ["passage_V"]
@@ -169,7 +171,8 @@
       "video": "1:24-1:40",
       "optional": false,
       "weight": 1,
-      "note": "Peanut (4): make the passage behind the middle lobe vein (not the clamp)."
+      "doneWhen": "veinFree",
+      "note": "Peanut (4): work along both sides of the vein and then behind it, until a clear gap wider than the stapler jaw runs all the way round."
     },
     {
       "id": "PA08",
@@ -178,8 +181,8 @@
       "subOption": "retractor",
       "action": "retract",
       "port": {
-        "preferred": "port_utility_5ICS",
-        "allowed": ["port_utility_5ICS"]
+        "preferred": "port_anterosuperior_3ICS",
+        "allowed": ["port_anterosuperior_3ICS"]
       },
       "targets": ["lung_upper_lobe_right"],
       "prerequisites": ["PA07"],
@@ -192,7 +195,28 @@
       "video": "1:40-2:04",
       "optional": false,
       "weight": 1,
-      "note": "Grasper (2) through the access incision: re-grasp the upper lobe and hold it (G), freeing the posterior port for the stapler."
+      "note": "Hand-off: grasper (2) through the anterior-superior port takes over the upper lobe and holds it (G), freeing the inferior port for the stapler."
+    },
+    {
+      "id": "PA31",
+      "step": 3,
+      "tool": "grasper",
+      "subOption": "retractor",
+      "action": "retract",
+      "port": {
+        "preferred": "port_anterosuperior_3ICS",
+        "allowed": ["port_inferior_8ICS", "port_anterosuperior_3ICS"]
+      },
+      "targets": ["lung_upper_lobe_right", "lung_lower_lobe_right"],
+      "prerequisites": ["PA07"],
+      "result": {
+        "flags": ["reflection_limit_reached"]
+      },
+      "video": null,
+      "optional": false,
+      "weight": 1,
+      "doneWhen": "limitBeforeDivision",
+      "note": "Keep opening the sheet over V4 and V5: the lobe comes back further as it gives, up to its limit while the vein is still intact."
     },
     {
       "id": "PA09",
@@ -201,14 +225,13 @@
       "subOption": "vascular-curved",
       "action": "fire",
       "port": {
-        "preferred": "port_retraction_8ICS",
-        "allowed": ["port_retraction_8ICS", "port_camera_8ICS", "port_utility_5ICS"]
+        "preferred": "port_inferior_8ICS",
+        "allowed": ["port_inferior_8ICS", "port_anterosuperior_3ICS", "port_anterior_5ICS"]
       },
       "targets": ["middle_lobe_vein"],
-      "prerequisites": ["PA06", "PA08"],
+      "prerequisites": ["PA06", "PA08", "PA31"],
       "result": {
-        "divide": ["middle_lobe_vein", "middle_lobe_vein_V4", "middle_lobe_vein_V5"],
-        "advanceTo": 4
+        "divide": ["middle_lobe_vein", "middle_lobe_vein_V4", "middle_lobe_vein_V5"]
       },
       "video": "2:04-2:17",
       "optional": false,
@@ -218,14 +241,41 @@
           "tool": "stapler",
           "subOption": "vascular-curved",
           "targets": ["middle_lobe_vein_V4", "middle_lobe_vein_V5"]
-        },
-        {
-          "tool": "clip",
-          "subOption": null,
-          "targets": ["middle_lobe_vein_V4", "middle_lobe_vein_V5"]
         }
       ],
-      "note": "Stapler (7), vascular curved tip, through the posterior port: follow the passage and fire across the middle lobe vein."
+      "note": "Stapler (7), vascular curved tip, through the inferior port: pass the jaw through the free gap behind the vein and fire across it."
+    },
+    {
+      "id": "PA32",
+      "step": 3,
+      "tool": "peanut",
+      "subOption": null,
+      "action": "dissect",
+      "port": {
+        "preferred": "port_inferior_8ICS",
+        "allowed": ["port_inferior_8ICS", "port_anterosuperior_3ICS", "port_anterior_5ICS"]
+      },
+      "targets": ["mediastinal_pleura_hilum", "hilar_connective_tissue"],
+      "prerequisites": ["PA09"],
+      "result": {
+        "state": {
+          "retract_hilum": 1
+        },
+        "flags": ["hilum_released"],
+        "advanceTo": 4
+      },
+      "video": null,
+      "optional": false,
+      "weight": 1,
+      "alternatives": [
+        {
+          "tool": "cautery",
+          "subOption": null,
+          "targets": ["mediastinal_pleura_hilum", "hilar_connective_tissue"]
+        }
+      ],
+      "doneWhen": "limitStep4",
+      "note": "Vein divided: clear the remaining fascia with the peanut (4) so the lobe can be reflected fully before the nodes."
     },
     {
       "id": "PA10",
@@ -234,18 +284,18 @@
       "subOption": "ring",
       "action": "remove-node",
       "port": {
-        "preferred": "port_utility_5ICS",
-        "allowed": ["port_utility_5ICS"]
+        "preferred": "port_anterior_5ICS",
+        "allowed": ["port_anterior_5ICS"]
       },
       "targets": ["LN_11R", "LN_12R"],
-      "prerequisites": ["PA09"],
+      "prerequisites": ["PA32"],
       "result": {
         "specimen": ["LN_11R", "LN_12R"]
       },
       "video": "2:44-3:04",
       "optional": false,
       "weight": 2,
-      "note": "Grasper (2), ring forceps, access incision: grasp and lift out nodes 11R and 12R beside the bronchus."
+      "note": "Scope back to the inferior port (Shift+P), then ring forceps on the grasper (2) through the anterior port: grasp and lift out nodes 11R and 12R beside the bronchus."
     },
     {
       "id": "PA11",
@@ -275,8 +325,8 @@
       "subOption": "retractor",
       "action": "retract",
       "port": {
-        "preferred": "port_utility_5ICS",
-        "allowed": ["port_utility_5ICS"]
+        "preferred": "port_anterior_5ICS",
+        "allowed": ["port_anterior_5ICS"]
       },
       "targets": ["lung_middle_lobe_right"],
       "prerequisites": ["PA11"],
@@ -298,8 +348,8 @@
       "subOption": null,
       "action": "encircle",
       "port": {
-        "preferred": "port_utility_5ICS",
-        "allowed": ["port_utility_5ICS"]
+        "preferred": "port_anterior_5ICS",
+        "allowed": ["port_anterior_5ICS"]
       },
       "targets": ["middle_lobe_bronchus"],
       "prerequisites": ["PA12"],
@@ -318,8 +368,8 @@
       "subOption": "bronchial",
       "action": "close",
       "port": {
-        "preferred": "port_retraction_8ICS",
-        "allowed": ["port_retraction_8ICS", "port_camera_8ICS", "port_utility_5ICS"]
+        "preferred": "port_anterosuperior_3ICS",
+        "allowed": ["port_anterosuperior_3ICS", "port_inferior_8ICS", "port_anterior_5ICS"]
       },
       "targets": ["middle_lobe_bronchus"],
       "prerequisites": ["PA13"],
@@ -365,8 +415,8 @@
       "subOption": "bronchial",
       "action": "fire",
       "port": {
-        "preferred": "port_retraction_8ICS",
-        "allowed": ["port_retraction_8ICS", "port_camera_8ICS", "port_utility_5ICS"]
+        "preferred": "port_anterosuperior_3ICS",
+        "allowed": ["port_anterosuperior_3ICS", "port_inferior_8ICS", "port_anterior_5ICS"]
       },
       "targets": ["middle_lobe_bronchus"],
       "prerequisites": ["PA15"],
@@ -386,8 +436,8 @@
       "subOption": null,
       "action": "encircle",
       "port": {
-        "preferred": "port_utility_5ICS",
-        "allowed": ["port_utility_5ICS"]
+        "preferred": "port_anterior_5ICS",
+        "allowed": ["port_anterior_5ICS"]
       },
       "targets": ["middle_lobe_artery"],
       "prerequisites": ["PA16"],
@@ -406,8 +456,8 @@
       "subOption": "vascular-leader",
       "action": "fire",
       "port": {
-        "preferred": "port_retraction_8ICS",
-        "allowed": ["port_retraction_8ICS", "port_utility_5ICS", "port_camera_8ICS"]
+        "preferred": "port_anterosuperior_3ICS",
+        "allowed": ["port_anterosuperior_3ICS", "port_anterior_5ICS", "port_inferior_8ICS"]
       },
       "targets": ["middle_lobe_artery"],
       "prerequisites": ["PA17"],
@@ -444,8 +494,8 @@
       "subOption": "retractor",
       "action": "retract",
       "port": {
-        "preferred": "port_utility_5ICS",
-        "allowed": ["port_utility_5ICS"]
+        "preferred": "port_anterior_5ICS",
+        "allowed": ["port_anterior_5ICS"]
       },
       "targets": ["lung_middle_lobe_right"],
       "prerequisites": ["PA18"],
@@ -478,8 +528,8 @@
       "subOption": "parenchyma",
       "action": "fire",
       "port": {
-        "preferred": "port_retraction_8ICS",
-        "allowed": ["port_retraction_8ICS", "port_camera_8ICS", "port_utility_5ICS"]
+        "preferred": "port_anterosuperior_3ICS",
+        "allowed": ["port_anterosuperior_3ICS", "port_inferior_8ICS", "port_anterior_5ICS"]
       },
       "targets": ["lung_middle_lobe_right"],
       "prerequisites": ["PA19"],
@@ -498,8 +548,8 @@
       "subOption": "parenchyma",
       "action": "fire",
       "port": {
-        "preferred": "port_retraction_8ICS",
-        "allowed": ["port_retraction_8ICS", "port_camera_8ICS", "port_utility_5ICS"]
+        "preferred": "port_anterosuperior_3ICS",
+        "allowed": ["port_anterosuperior_3ICS", "port_inferior_8ICS", "port_anterior_5ICS"]
       },
       "targets": ["lung_middle_lobe_right"],
       "prerequisites": ["PA20"],
@@ -538,8 +588,8 @@
       "subOption": "parenchyma",
       "action": "fire",
       "port": {
-        "preferred": "port_retraction_8ICS",
-        "allowed": ["port_retraction_8ICS", "port_camera_8ICS", "port_utility_5ICS"]
+        "preferred": "port_anterosuperior_3ICS",
+        "allowed": ["port_anterosuperior_3ICS", "port_inferior_8ICS", "port_anterior_5ICS"]
       },
       "targets": ["lung_middle_lobe_right"],
       "prerequisites": ["PA21"],
@@ -558,8 +608,8 @@
       "subOption": "parenchyma",
       "action": "fire",
       "port": {
-        "preferred": "port_retraction_8ICS",
-        "allowed": ["port_retraction_8ICS", "port_camera_8ICS", "port_utility_5ICS"]
+        "preferred": "port_anterosuperior_3ICS",
+        "allowed": ["port_anterosuperior_3ICS", "port_inferior_8ICS", "port_anterior_5ICS"]
       },
       "targets": ["lung_middle_lobe_right"],
       "prerequisites": ["PA30"],
@@ -579,8 +629,8 @@
       "subOption": null,
       "action": "bag",
       "port": {
-        "preferred": "port_utility_5ICS",
-        "allowed": ["port_utility_5ICS"]
+        "preferred": "port_anterior_5ICS",
+        "allowed": ["port_anterior_5ICS"]
       },
       "targets": ["lung_middle_lobe_right"],
       "prerequisites": ["PA22"],
@@ -592,7 +642,7 @@
       "video": "6:20-6:23",
       "optional": false,
       "weight": 1,
-      "note": "Bag (B): put the lobe in the bag and draw it out through the access incision."
+      "note": "Bag (B): put the lobe in the bag and draw it out through the anterior port."
     },
     {
       "id": "PA24",
@@ -661,8 +711,8 @@
       "subOption": "ring",
       "action": "remove-node",
       "port": {
-        "preferred": "port_utility_5ICS",
-        "allowed": ["port_utility_5ICS"]
+        "preferred": "port_anterior_5ICS",
+        "allowed": ["port_anterior_5ICS"]
       },
       "targets": ["LN_4R", "LN_7"],
       "prerequisites": ["PA23"],
@@ -681,8 +731,8 @@
       "subOption": null,
       "action": "chest-tube",
       "port": {
-        "preferred": "port_camera_8ICS",
-        "allowed": ["port_camera_8ICS"]
+        "preferred": "port_inferior_8ICS",
+        "allowed": ["port_inferior_8ICS"]
       },
       "targets": [],
       "prerequisites": ["PA23"],
@@ -692,7 +742,7 @@
       "video": "6:45",
       "optional": true,
       "weight": 0,
-      "note": "Optional: move the scope, then place the chest tube through the inferior camera port under vision."
+      "note": "Optional: move the scope, then place the chest tube through the inferior port under vision."
     }
   ]
 }

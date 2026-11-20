@@ -16,9 +16,11 @@ import type { Camera, Intersection, Object3D } from 'three';
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
 import type { HitPointInfo } from 'three-mesh-bvh';
 import { config } from '../core/config';
+import { nodeRolesConfig } from './nodeRoles.config';
 
 /** Tunables: config.pick (cameras/helpers are skipped by the isMesh test). */
 const PICKING_CONFIG = config.pick;
+const ROLES = nodeRolesConfig;
 
 export interface PickHit {
   nodeName: string;
@@ -39,7 +41,7 @@ export interface Picker {
   /** T843 collision ray: first visible surface along unit `dir` from `origin` in [near, far] m, including the
    *  never-picked meshes (config.pick.skipNames); honours `skip` (openings). Shared result as pick().
    *  T847a (nearest too): `out` = the caller's own result (scope collision runs inside input handlers and must not
-   *  clobber a shared result a caller still holds). */
+   *  clobber a shared result a caller still holds). Cover hits are named as pick() names them (Q24). */
   ray(origin: Vector3, dir: Vector3, near: number, far: number, out?: PickHit): PickHit | null;
   /** T822: hits it returns true for are looked through by hover / pick (dissected openings). */
   skip: ((mesh: Mesh, point: Vector3) => boolean) | null;
@@ -126,6 +128,28 @@ export function buildPickBVH(root: Object3D, onProgress?: (f: number) => void): 
   let hoverName: string | null = null;
 
   const near: HitPointInfo = { point: new Vector3(), distance: 0, faceIndex: 0 };
+  const coverNear: HitPointInfo = { point: new Vector3(), distance: 0, faceIndex: 0 };
+  const coverTargets = entries.filter((e) => ROLES.coverResolvesTo.includes(e.mesh.name));
+
+  /** T985 (Q24): a hit on the cover surface names the nearest pickOnly structure within coverMaxDistM of the world
+   *  point `p` (drawn or not: they never draw); otherwise the cover's own name (labelled pericardial fat). */
+  function resolveName(mesh: Object3D, p: Vector3): string {
+    if (mesh.name !== ROLES.cover) return mesh.name;
+    let best = ROLES.coverMaxDistM;
+    let name: string = mesh.name;
+    for (const e of coverTargets) {
+      const w = e.mesh.matrixWorld;
+      const s = w.getMaxScaleOnAxis();
+      const lim = best / s;
+      _lp.copy(p).applyMatrix4(_inv.copy(w).invert());
+      if (e.bvh.getBoundingBox(_bb).distanceToPoint(_lp) > lim) continue;
+      const h = e.bvh.closestPointToPoint(_lp, coverNear, 0, lim);
+      if (!h || h.distance > lim) continue;
+      best = h.distance * s;
+      name = e.mesh.name;
+    }
+    return name;
+  }
 
   /** Closest hit of the prepared raycaster; `solid` = collision (non-pickable meshes included). */
   function first(raw: boolean, solid: boolean): Intersection | null {
@@ -146,8 +170,10 @@ export function buildPickBVH(root: Object3D, onProgress?: (f: number) => void): 
     return first(raw, false);
   }
 
+  let hitObject: Object3D = root; // object of the last toResult hit (pick resolves its name)
   function toResult(h: Intersection | null, result = shared): PickHit | null {
     if (!h) return null;
+    hitObject = h.object;
     result.nodeName = h.object.name;
     result.point.copy(h.point);
     result.distance = h.distance;
@@ -163,17 +189,22 @@ export function buildPickBVH(root: Object3D, onProgress?: (f: number) => void): 
     hover(x, y, camera, now = performance.now()) {
       if (now - lastHover < hoverMs) return hoverName;
       lastHover = now;
-      hoverName = cast(x, y, camera)?.object.name ?? null;
+      const h = cast(x, y, camera);
+      hoverName = h ? resolveName(h.object, h.point) : null;
       return hoverName;
     },
     pick(x, y, camera, raw) {
-      return toResult(cast(x, y, camera, raw));
+      const r = toResult(cast(x, y, camera, raw));
+      if (r) r.nodeName = resolveName(hitObject, r.point);
+      return r;
     },
     ray(origin, dir, nearM, far, out) {
       raycaster.set(origin, dir);
       raycaster.near = nearM;
       raycaster.far = far;
-      return toResult(first(false, true), out);
+      const r = toResult(first(false, true), out);
+      if (r) r.nodeName = resolveName(hitObject, r.point); // T985b (Q24): framing sees the covered nerve / SVC
+      return r;
     },
     nearest(p, maxDist, raw, out) {
       const result = out ?? shared;
@@ -211,7 +242,7 @@ export function buildPickBVH(root: Object3D, onProgress?: (f: number) => void): 
         i ? i.getX(k + 2) : k + 2,
       );
       _tri.getNormal(result.normal).applyMatrix3(_nm.getNormalMatrix(hit.mesh.matrixWorld)).normalize();
-      result.nodeName = hit.mesh.name;
+      result.nodeName = resolveName(hit.mesh, result.point);
       result.distance = best;
       return result;
     },

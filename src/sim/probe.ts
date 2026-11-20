@@ -312,7 +312,7 @@ async function m4Phases(
     await placeTool(sim, scene, 'clamp', vein);
     m4.press(true);
     m4.press(false);
-    m3.scope.switchPort('port_retraction_8ICS');
+    m3.scope.switchPort('port_anterosuperior_3ICS');
     m3.syncScope();
     await placeTool(sim, scene, 'stapler', vein, 'vascular-curved');
     m4.press(true);

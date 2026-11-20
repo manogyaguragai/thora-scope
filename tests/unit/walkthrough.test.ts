@@ -87,48 +87,48 @@ describe('T860 framing math (R3)', () => {
 });
 
 // ── Engine timeline on fakes: fake clock (guided.update(now)), no scene ──
-const CAM = 'port_camera_8ICS';
-const POST = 'port_retraction_8ICS';
+const INF = 'port_inferior_8ICS';
+const ASUP = 'port_anterosuperior_3ICS';
 const RML = 'lung_middle_lobe_right';
 const STEPS: WalkStep[] = [
   {
     step: 1,
-    scopePort: CAM,
+    scopePort: INF,
     beats: [
       { id: 'a', kind: 'result', say: 'A', ms: 1000, pause: true },
       { id: 'b', kind: 'result', say: 'B', ms: 1000, pause: true },
     ],
-    end: { finish: {}, state: {}, scopePort: CAM },
+    end: { finish: {}, state: {}, scopePort: INF },
   },
   {
     step: 2,
-    scopePort: CAM,
+    scopePort: INF,
     beats: [{ id: 'c', kind: 'transition', say: 'C', ms: 2000 }],
     end: {
       finish: { veinDivided: true, specimens: ['LN_11R'] },
       state: { retract_hilum: 1 },
       divided: ['middle_lobe_vein'],
       removed: ['LN_11R'],
-      holds: [{ port: CAM, target: RML, key: 'retract_hilum' }],
-      scopePort: POST,
+      holds: [{ port: INF, target: RML, key: 'retract_hilum' }],
+      scopePort: ASUP,
     },
   },
   {
     step: 3,
-    scopePort: POST,
+    scopePort: ASUP,
     beats: [
       { id: 'd', kind: 'transition', say: 'D', ms: 3000 },
       { id: 'e', kind: 'transition', say: 'E', ms: 500, msg: 'done' },
     ],
-    end: { finish: {}, state: { retract_hilum: 1 }, scopePort: POST },
+    end: { finish: {}, state: { retract_hilum: 1 }, scopePort: ASUP },
   },
 ];
 
 function world() {
   const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
   const ports: Port[] = [
-    { id: CAM, label: 'cam', skin: v(0, 0, -0.01), pleura: v(0, 0, 0), axis: v(0, 0, 1) },
-    { id: POST, label: 'post', skin: v(0.05, 0, -0.01), pleura: v(0.05, 0, 0), axis: v(0, 0, 1) },
+    { id: INF, label: 'cam', skin: v(0, 0, -0.01), pleura: v(0, 0, 0), axis: v(0, 0, 1) },
+    { id: ASUP, label: 'post', skin: v(0.05, 0, -0.01), pleura: v(0.05, 0, 0), axis: v(0, 0, 1) },
   ];
   const state = createState();
   const vis = createStepVisibility((name) => ({ name, visible: true }));
@@ -227,9 +227,9 @@ describe('T860 walkthrough engine (fake clock, fake case)', () => {
     await hook.seek(3);
     expect(w.calls).toEqual(['reset', 'divided:middle_lobe_vein', 'removed:LN_11R']);
     const s = hook.state();
-    expect(s.holds).toEqual([{ port: CAM, target: RML }]);
+    expect(s.holds).toEqual([{ port: INF, target: RML }]);
     expect(s.reflected).toBe(true);
-    expect(s.scopePort).toBe(POST);
+    expect(s.scopePort).toBe(ASUP);
     expect(w.state.retract_hilum).toBe(1);
     expect(w.state.step).toBe(3);
     const done = hook.settle('step');
@@ -253,4 +253,18 @@ describe('T860 walkthrough engine (fake clock, fake case)', () => {
     await advance(50);
     expect(hook.state()).toMatchObject({ step: 2, beat: 0, holds: [] });
   });
+});
+
+test('T912 mutedBeats: every entry names a beat of the shipped steps, once', async () => {
+  const { WALK_STEPS } = await import('../../src/app/walkthrough/steps');
+  const keys = W.mutedBeats.map((m) => `${m.step}:${m.beat}`);
+  expect(new Set(keys).size).toBe(keys.length);
+  for (const m of W.mutedBeats) {
+    const st = WALK_STEPS.find((s) => s.step === m.step);
+    expect(
+      st?.beats.some((b) => b.id === m.beat),
+      `s0${m.step}:${m.beat}`,
+    ).toBe(true);
+    expect(m.reason).toMatch(/re-record/);
+  }
 });

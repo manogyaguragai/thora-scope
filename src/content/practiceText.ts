@@ -25,7 +25,8 @@ export const PRACTICE_ERROR_TEXT: Readonly<Record<PracticeErrorKind, string>> = 
   'wrong-target': 'Right instrument, wrong structure for this point in the case.',
   'wrong-tool': 'Wrong instrument or setting for this structure.',
   'wrong-port': 'This works better through another port.',
-  'poor-angle': 'The stapler angle from this port is poor: choose another port.',
+  'poor-angle':
+    'The stapler jaws are not across the structure: bend the head (Shift / Alt + wheel) or choose another port.',
   unexpected: 'That action is not part of the plan here.',
 };
 
@@ -46,13 +47,29 @@ export const PRACTICE_UI = {
 /** T844: the practice bar's instruction per step (same 9 steps as Guided): what, with which instrument, where.
  *  Hotbar keys in brackets; pressing a slot key again cycles its sub-option. */
 export const PRACTICE_STEP_TEXT: Readonly<Record<number, string>> = {
-  1: 'The scope is in the camera port. Look around with Hands (1): drag to pivot, wheel to zoom. Click the upper, middle and lower lobes to name them, then carry on.',
-  2: 'Grasper (2) through the posterior port: lift the lung back and hold it (G). Peanut (4) eases the phrenic nerve forward, then the cautery (5) opens the pleura over the veins.',
-  3: 'Cautery (5) clears the strands around the middle lobe vein; click it and the superior pulmonary vein to check them. Peanut (4): passage behind it. Re-grasp the upper lobe through the access incision (G) to free the posterior port, then staple (7) through that port.',
-  4: 'Ring forceps (press 2 twice) through the access incision: grasp nodes 11R and 12R and withdraw them (Esc). Then hold the cautery (5) on the oozing node bed until it stops.',
-  5: 'Let go of the upper lobe (Shift+G). Grasper (2) pulls the middle lobe out (G holds it). Clamp (6) the bronchus, close the bronchial stapler (7) through the posterior port, ask for a breath (A), then fire.',
-  6: 'Peanut (4): open a passage behind the middle lobe artery. Stapler (7) with the leader or curved tip through the posterior port, then fire.',
-  7: 'Grasper (2) pulls the middle lobe away (G). Stapler (7, parenchyma) through the posterior port along the horizontal fissure, look under the lobe and click the airway, then fire along the oblique fissure.',
-  8: 'Bag (B): the free lobe goes into the bag and out through the access incision.',
+  1: 'The scope is in the inferior port. Look around with Hands (1): drag to pivot, wheel to zoom. Click the upper, middle and lower lobes to name them, then carry on.',
+  2: 'Grasper (2) through the inferior port: lift the lung back and hold it (G); the fascia only lets it go so far. Peanut (4) eases the phrenic nerve forward, then opens the thin sheet in the middle, where the vein shows through (cautery also works on the sheet).',
+  3: 'Peanut (4): sweep the fat off the middle lobe vein, then work along both sides and behind it until the gap is wider than the stapler jaw. Click the vein and the superior pulmonary vein to check them. Hand the upper lobe to a grasper in the anterior-superior port (G) and open the sheet over V4 and V5 until the lobe reaches its limit. Staple (7) through the inferior port (Shift / Alt + wheel bends the head), then clear the remaining fascia so the lobe comes fully back.',
+  4: 'Ring forceps (press 2 twice) through the anterior port: grasp nodes 11R and 12R and withdraw them (Esc). Then hold the cautery (5) on the oozing node bed until it stops.',
+  5: 'Let go of the upper lobe (Shift+G). Grasper (2) pulls the middle lobe out (G holds it). Clamp (6) the bronchus, close the bronchial stapler (7) through the anterior-superior port, ask for a breath (A), then fire.',
+  6: 'Peanut (4): open a passage behind the middle lobe artery. Stapler (7) with the leader or curved tip through the anterior-superior port, then fire.',
+  7: 'Grasper (2) pulls the middle lobe away (G). Stapler (7, parenchyma) through the anterior-superior port along the horizontal fissure, look under the lobe and click the airway, then fire along the oblique fissure.',
+  8: 'Bag (B): the free lobe goes into the bag and out through the anterior port.',
   9: 'Irrigate the field (W or the button) to fill the chest with saline, ask for a breath (A) to test the stumps under water, then the sucker (9) on suction clears it.',
+};
+
+/** T1001 (§B4): strain warnings. Over-pull does no damage (no tear, bleed or log); the stapler refusal likewise. */
+export type StrainKind = 'overPull' | 'noFreeWindow';
+
+/** Warning line shown beside the sign (practice; guided shows it too, with the hint below). */
+export const STRAIN_TEXT: Readonly<Record<StrainKind, string>> = {
+  overPull: 'Too much stretch on the tissue: the lobe will not go further until more fascia is divided.',
+  noFreeWindow: 'No clear space behind the vein yet: the stapler jaw cannot pass round it.',
+};
+
+/** Guided hint after a refusal: what to do next. */
+export const STRAIN_HINT: Readonly<Record<StrainKind, string>> = {
+  overPull: 'Ease the pull, then open more of the fascia with the peanut (4).',
+  noFreeWindow:
+    'Work the peanut (4) along both sides and behind the vein until the gap is wider than the jaw.',
 };

@@ -143,6 +143,31 @@ function capillaries(
   }
 }
 
+/** T901: in-place periodic box blur (separable, `passes` × radius r texels; tmp = scratch of the same size). Turns
+ *  1–2 texel mask lines into soft bands that fade in over several texels. */
+function boxBlur(f: Float32Array, tmp: Float32Array, S: number, r: number, passes: number): void {
+  const k = 1 / (2 * r + 1);
+  for (let p = 0; p < passes; p++) {
+    for (let y = 0; y < S; y++) {
+      const row = y * S;
+      let acc = 0;
+      for (let d = -r; d <= r; d++) acc += f[row + ((d + S) % S)] ?? 0;
+      for (let x = 0; x < S; x++) {
+        tmp[row + x] = acc * k;
+        acc += (f[row + ((x + r + 1) % S)] ?? 0) - (f[row + ((x - r + S) % S)] ?? 0);
+      }
+    }
+    for (let x = 0; x < S; x++) {
+      let acc = 0;
+      for (let d = -r; d <= r; d++) acc += tmp[((d + S) % S) * S + x] ?? 0;
+      for (let y = 0; y < S; y++) {
+        f[y * S + x] = acc * k;
+        acc += (tmp[((y + r + 1) % S) * S + x] ?? 0) - (tmp[((y - r + S) % S) * S + x] ?? 0);
+      }
+    }
+  }
+}
+
 /** Bilinear wrap lookup in texel units. */
 function sampleWrap(f: Float32Array, S: number, x: number, y: number): number {
   const ix = Math.floor(x);
@@ -186,15 +211,21 @@ function fat(s: Scratch, S: number, seed: number): void {
   worley(S, p.cells, seed, s.f1, s.f2, s.id);
   s.m.fill(0);
   capillaries(s.m, s.n, S, p.caps, seed + 1, 1);
+  fbm(s.t, S, p.gateCells, p.gateCells, 2, seed + 3); // low-frequency field: where the capillary tint shows
   for (let i = 0; i < S * S; i++) {
     const e = (s.f2[i] ?? 0) - (s.f1[i] ?? 0);
+    const h = ss(0, p.bulge, e);
     const septa = 1 - ss(0, p.septaPx, e);
     const centre = 1 - ss(0, p.centreFalloff, s.f1[i] ?? 0);
-    const jit = (hash(s.id[i] ?? 0, 0, seed) - 0.5) * 2 * p.cellJitter;
+    // T901: the per-lobule tone is height-blended (0 at the septa) so it never steps at a cell border.
+    const jit = (hash(s.id[i] ?? 0, 0, seed) - 0.5) * 2 * p.cellJitter * h;
     s.alb[i] = 0.5 + p.centreBright * (centre - 0.5) - p.septaDark * septa + jit;
-    s.h[i] = ss(0, p.bulge, e);
-    s.m[i] = (s.m[i] ?? 0) * (1 - ss(0, p.capsNearSepta, e));
+    s.h[i] = h;
+    // T901: soft height-blended gate (wide smoothstep of fBm + lobule height) instead of a hard mask edge.
+    const g = ss(0.5 - p.gateSoft, 0.5 + p.gateSoft, (s.t[i] ?? 0) + p.heightBlend * (0.5 - h));
+    s.m[i] = Math.min(1, p.maskGain * (s.m[i] ?? 0) * (1 - ss(0, p.capsNearSepta, e)) * g);
   }
+  boxBlur(s.m, s.n, S, p.maskBlurPx, p.maskBlurPasses);
 }
 
 function pleura(s: Scratch, S: number, seed: number): void {
@@ -249,11 +280,13 @@ function bronchus(s: Scratch, S: number, seed: number): void {
   capillaries(s.m, s.n, S, p.caps, seed + 1, 1);
   fbm(s.f1, S, p.patchCells, p.patchCells, 2, seed + 2); // soft membranous patches between the cartilage
   for (let i = 0; i < S * S; i++) {
-    const patch = ss(p.patch[0], p.patch[1], s.f1[i] ?? 0);
+    // T901: height-blended patch edge (the grain height shifts a wide smoothstep) → patches fade in, no outline.
+    const patch = ss(p.patch[0], p.patch[1], (s.f1[i] ?? 0) + p.heightBlend * ((s.t[i] ?? 0) - 0.5));
     s.alb[i] = 0.5 + p.grainAmp * ((s.t[i] ?? 0) - 0.5);
     s.h[i] = s.t[i] ?? 0;
-    s.m[i] = patch * (p.patchTint + (1 - p.patchTint) * (s.m[i] ?? 0));
+    s.m[i] = patch * (p.patchTint + (1 - p.patchTint) * patch * (s.m[i] ?? 0));
   }
+  boxBlur(s.m, s.n, S, p.maskBlurPx, p.maskBlurPasses);
 }
 
 function blood(s: Scratch, S: number, seed: number): void {
@@ -358,3 +391,135 @@ vec3 tissueBump( vec3 viewPos, vec3 n, vec2 dH, float strength ) {
 	return normalize( abs( det ) * n - strength * sign( det ) * ( dH.x * r1 + dH.y * r2 ) );
 }
 `;
+
+const PT = C.packTriplanar;
+const L2 = PT.layer2;
+/** T991b: rotation matrix of the anti-repeat layer (column-major GLSL mat3 literal), built at module load. */
+function layer2Rotation(): string {
+  const [ax, ay, az] = L2.rotationDeg.map((d) => (d * Math.PI) / 180) as [number, number, number];
+  const [cx, sx, cy, sy, cz, sz] = [
+    Math.cos(ax),
+    Math.sin(ax),
+    Math.cos(ay),
+    Math.sin(ay),
+    Math.cos(az),
+    Math.sin(az),
+  ];
+  // R = Rz · Ry · Rx (rows), written column by column
+  const r = [
+    [cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx],
+    [sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx],
+    [-sy, cy * sx, cy * cx],
+  ];
+  const col = (j: number): string => [0, 1, 2].map((i) => (r[i]?.[j] ?? 0).toFixed(6)).join(', ');
+  return `mat3( ${col(0)}, ${col(1)}, ${col(2)} )`;
+}
+const g = (x: number): string => x.toFixed(4);
+/** T991: the triplanar variant's plane count for a texture pack (load-time define; 3 when the pack is unknown). */
+export function packTriplanarPlanes(pack: string | null): 2 | 3 {
+  return (pack && PT.planesByPack[pack]) || 3;
+}
+/**
+ * T991 (HILUM_SLICE_B §B2) GLSL (fragment pars, compiled only with the TISSUE_TRIPLANAR define = plane count, fixed
+ * at load): the shipped pack set (uTriMap / uTriNormal / uTriOrm) projected in REST-POSE object space (vTissueRestPos,
+ * the pre-morph / pre-chain `position` in metres), so the texture never swims under shape keys or physics.
+ * Planes X → (z, y), Y → (x, z), Z → (x, y); textureGrad with the projected coordinates' screen derivatives (taken
+ * once in uniform control flow), so a zero-weight plane is skipped without breaking mip selection.
+ * tissueTriNormalMap: whiteout-blended tangent normals → a rest-pose object normal (no seams, no tangents needed).
+ * tissueTriTilt: carries a rest-space normal's tilt into view space through the screen-space Jacobian rest → view.
+ * T991b: tissueVNoise (ALU value noise) drives the anti-repeat blend, mottling and roughness variation.
+ */
+export const PACK_TRIPLANAR_PARS = /* glsl */ `
+#ifdef TISSUE_TRIPLANAR
+uniform sampler2D uTriMap;
+uniform sampler2D uTriNormal;
+uniform sampler2D uTriOrm;
+uniform vec4 uTissueTri;
+uniform vec4 uTissueTriB;
+uniform vec4 uTissueTriC;
+uniform vec4 uTissueTriD;
+uniform vec4 uTissueTriE;
+uniform float uInflate;
+vec3 tissueTriOrm = vec3( 1.0 );
+float tissueTriMottle = 0.5;
+float tissueTriBreak = 0.0;
+const mat3 TRI_ROT2 = ${layer2Rotation()};
+const float TRI_SCALE2 = ${g(L2.scale)};
+const vec3 TRI_OFFSET2 = vec3( ${L2.offset.map(g).join(', ')} );
+float tissueVHash( float n ) {
+	return fract( sin( n ) * 43758.5453 );
+}
+float tissueVNoise( vec3 p ) {
+	vec3 i = floor( p );
+	vec3 f = fract( p );
+	f = f * f * ( 3.0 - 2.0 * f );
+	float n = dot( i, vec3( 1.0, 57.0, 113.0 ) );
+	return mix( mix( mix( tissueVHash( n ), tissueVHash( n + 1.0 ), f.x ), mix( tissueVHash( n + 57.0 ), tissueVHash( n + 58.0 ), f.x ), f.y ),
+		mix( mix( tissueVHash( n + 113.0 ), tissueVHash( n + 114.0 ), f.x ), mix( tissueVHash( n + 170.0 ), tissueVHash( n + 171.0 ), f.x ), f.y ), f.z );
+}
+vec3 tissueTriWeights( vec3 n ) {
+	vec3 w = pow( abs( n ), vec3( ${PT.sharpness.toFixed(1)} ) );
+	w /= w.x + w.y + w.z + 1e-5;
+#if TISSUE_TRIPLANAR < 3
+	w = max( w - min( w.x, min( w.y, w.z ) ), 0.0 );
+#else
+	w = max( w - ${PT.weightCut.toFixed(4)}, 0.0 );
+#endif
+	float s = w.x + w.y + w.z;
+	return s > 1e-4 ? w / s : vec3( 1.0 / 3.0 );
+}
+vec4 tissueTri( sampler2D t, vec3 p, vec3 w, vec3 dx, vec3 dy ) {
+	vec4 c = vec4( 0.0 );
+	if ( w.x > 0.0 ) c += w.x * textureGrad( t, p.zy, dx.zy, dy.zy );
+	if ( w.y > 0.0 ) c += w.y * textureGrad( t, p.xz, dx.xz, dy.xz );
+	if ( w.z > 0.0 ) c += w.z * textureGrad( t, p.xy, dx.xy, dy.xy );
+	return c;
+}
+vec3 tissueTriTn( sampler2D t, vec2 uv, vec2 dx, vec2 dy, float k ) {
+	vec3 tn = textureGrad( t, uv, dx, dy ).xyz * 2.0 - 1.0;
+	return vec3( tn.xy * vec2( k, - k ), tn.z ); // glTF normal maps: green flipped as GLTFLoader does
+}
+vec3 tissueTriNormalMap( sampler2D t, vec3 n, vec3 p, vec3 w, vec3 dx, vec3 dy, float k ) {
+	vec3 o = vec3( 0.0 );
+	if ( w.x > 0.0 ) {
+		vec3 tn = tissueTriTn( t, p.zy, dx.zy, dy.zy, k );
+		o += w.x * vec3( tn.xy + n.zy, abs( tn.z ) * n.x ).zyx;
+	}
+	if ( w.y > 0.0 ) {
+		vec3 tn = tissueTriTn( t, p.xz, dx.xz, dy.xz, k );
+		o += w.y * vec3( tn.xy + n.xz, abs( tn.z ) * n.y ).xzy;
+	}
+	if ( w.z > 0.0 ) {
+		vec3 tn = tissueTriTn( t, p.xy, dx.xy, dy.xy, k );
+		o += w.z * vec3( tn.xy + n.xy, abs( tn.z ) * n.z );
+	}
+	return normalize( o );
+}
+// rx, ry: screen derivatives of the rest position; vx, vy: of the view position; nr: rest normal; np: tilted normal.
+vec3 tissueTriTilt( vec3 n, vec3 np, vec3 nr, vec3 rx, vec3 ry, vec3 vx, vec3 vy ) {
+	vec3 t = np - nr * dot( np, nr );
+	float a = dot( rx, rx );
+	float b = dot( rx, ry );
+	float c = dot( ry, ry );
+	float det = a * c - b * b;
+	if ( det <= 1e-6 * a * c ) return n;
+	vec2 st = vec2( c * dot( t, rx ) - b * dot( t, ry ), a * dot( t, ry ) - b * dot( t, rx ) ) / det;
+	vec3 dv = st.x * vx + st.y * vy;
+	dv -= n * dot( dv, n );
+	float len = length( dv );
+	return len > 0.0 ? normalize( n * dot( np, nr ) + dv * ( length( t ) / len ) ) : n;
+}
+#endif
+`;
+/** T991b compile-time constants of the triplanar map chunk (materials.ts). */
+export const PACK_TRIPLANAR_CONST = {
+  noiseScale: g(L2.noiseScale),
+  ramp: L2.ramp.map(g) as [string, string],
+  lineEdge: g(PT.lineEdge),
+  lineKeep: g(PT.lineKeep),
+  lineDark: g(PT.lineBreak.lineDark),
+  octave2: g(PT.mottleOctave2),
+  microTiles: g(1 / PT.microTileM),
+  breakCells: g(PT.lineBreak.cells),
+  breakRamp: PT.lineBreak.ramp.map(g) as [string, string],
+};

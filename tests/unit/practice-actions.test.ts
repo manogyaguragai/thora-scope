@@ -17,7 +17,7 @@ describe('practice_actions.json', () => {
     const acts = loadPracticeActions();
     // T851: PA29/PA30 (extra fissure-segment fires) sit in table order inside step 7, so ids are a set, not a run.
     expect(acts.map((a) => a.id).sort()).toEqual(
-      Array.from({ length: 30 }, (_, i) => `PA${String(i + 1).padStart(2, '0')}`),
+      Array.from({ length: 32 }, (_, i) => `PA${String(i + 1).padStart(2, '0')}`),
     );
     expect(new Set(acts.map((a) => a.step))).toEqual(new Set([1, 2, 3, 4, 5, 6, 7, 8, 9]));
   });
@@ -86,5 +86,35 @@ describe('practice_actions.json', () => {
     expect(e).toMatch(/PA07: weight/);
     expect(e).toMatch(/PA10: step/);
     expect(practiceActionErrors({})).toEqual(['actions must be a non-empty array']);
+  });
+  test('T1003: DAG reachable from the roots in table order; steps 2–3 gates in order; no clip on the vein', () => {
+    const acts = loadPracticeActions();
+    const seen = new Set<string>();
+    for (const a of acts) {
+      // Table order is a topological order: every prerequisite comes earlier (so no cycle, all reachable).
+      for (const p of a.prerequisites) expect(seen.has(p), `${a.id} ← ${p}`).toBe(true);
+      seen.add(a.id);
+    }
+    const roots = acts.filter((a) => a.prerequisites.length === 0).map((a) => a.id);
+    expect(roots).toEqual(['PA01']);
+    const gate = (id: string) => acts.find((a) => a.id === id)?.doneWhen;
+    expect(['PA04', 'PA05', 'PA07', 'PA31', 'PA32'].map(gate)).toEqual([
+      'sheetOverVein',
+      'fatOverVein',
+      'veinFree',
+      'limitBeforeDivision',
+      'limitStep4',
+    ]);
+    const pa09 = acts.find((a) => a.id === 'PA09');
+    expect(pa09?.prerequisites).toEqual(expect.arrayContaining(['PA31', 'PA08']));
+    expect(pa09?.result.advanceTo).toBeUndefined(); // step 4 starts at PA32 (Q20)
+    expect([pa09?.tool, ...(pa09?.alternatives ?? []).map((u) => u.tool)]).not.toContain('clip'); // §B4
+    expect(acts.find((a) => a.id === 'PA10')?.prerequisites).toEqual(['PA32']);
+  });
+
+  test('T1003: rejects an unknown doneWhen gate', () => {
+    const d = copy();
+    at(d, 'PA04').doneWhen = 'whenever';
+    expect(practiceActionErrors(d).join('\n')).toMatch(/PA04: unknown doneWhen "whenever"/);
   });
 });

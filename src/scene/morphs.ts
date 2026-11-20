@@ -1,18 +1,19 @@
 // Morph controller (CONTEXT §7.3): app state → channel values → every mesh carrying each morph name. Channels =
-// the manifest morphs (src/content/anatomy.json, additive deltas from the inflated Basis) + heartbeat + breath_left.
+// the manifest morphs (src/content/anatomy.json, additive deltas from the inflated Basis) + heartbeat + breath_left + svc_fill.
 // Bindings are resolved by name once at load (morph order differs per mesh); the per-frame path has no allocations.
 import type { Mesh, Object3D } from 'three';
 import { ANATOMY } from '../content/anatomy';
 import type { Anatomy } from '../content/anatomy';
 import { config } from '../core/config';
-import { breathOffset } from '../sim/physiology';
+import { breathOffset, svcFillWave } from '../sim/physiology';
 import { TWEEN_KEYS } from '../sim/state';
 import type { AppState, TweenKey } from '../sim/state';
 
 const MODEL = ANATOMY.morphs;
-export const CHANNELS: readonly string[] = [...MODEL, 'heartbeat', 'breath_left'];
+export const CHANNELS: readonly string[] = [...MODEL, 'heartbeat', 'breath_left', 'svc_fill'];
 const HEART = MODEL.length;
 const BREATH = HEART + 1;
+const SVC_FILL = BREATH + 1; // T1005: mediastinal_surface only (bound by name)
 const COLLAPSE = 'collapse_';
 /** Legacy grasper key (old model's retract_posterior) also drives this morph until T832/T833 move to it. */
 const LEGACY_RETRACT: TweenKey = 'retract_posterior';
@@ -95,6 +96,7 @@ export function computeChannels(s: AppState, out: Float64Array): void {
   if (LEGACY >= 0) out[LEGACY] = Math.max(out[LEGACY] ?? 0, s[LEGACY_RETRACT]);
   out[HEART] = s.heartbeat;
   out[BREATH] = s.breath;
+  out[SVC_FILL] = s.heartbeatOn ? svcFillWave(s.heartPhase) : config.physiology.svcFill.restValue;
 }
 
 function shown(o: VisNode | null): boolean {

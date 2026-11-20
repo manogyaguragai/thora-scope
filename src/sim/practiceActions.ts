@@ -5,6 +5,7 @@ import procedure from '../content/procedure_steps.json' with { type: 'json' };
 import { STRUCTURE_LABELS } from '../content/labels';
 import { SUB_IDS, TARGET_BY_ID, type ToolId } from '../content/targets';
 import { CONTEXT_ACTIONS, SLOTS } from './hotbar';
+import { isPracticeGate, type PracticeGate } from './practiceGates';
 import { PORT_LABELS } from './ports';
 import { TWEEN_KEYS, type TweenKey } from './state';
 
@@ -74,6 +75,9 @@ export interface PracticeAction {
   readonly optional: boolean;
   readonly weight: number;
   readonly alternatives?: readonly PracticeAlternative[];
+  /** T1003 (§B4): completed by the dissection state (PracticeEngine.observe), never by an attempt. Matching attempts
+   *  (tool / kind / target) are accepted as assists while the action is available or done (wrong-order before). */
+  readonly doneWhen?: PracticeGate;
   /** Paraphrased teaching note (pending clinician review). */
   readonly note: string;
 }
@@ -190,6 +194,8 @@ export function practiceActionErrors(data: unknown): string[] {
     if (typeof a.optional !== 'boolean') err.push(`${w}: optional must be boolean`);
     if (typeof a.weight !== 'number' || !(a.weight >= 0)) err.push(`${w}: weight must be ≥ 0`);
     if (typeof a.note !== 'string' || a.note.length === 0) err.push(`${w}: note required`);
+    if (a.doneWhen !== undefined && !isPracticeGate(a.doneWhen))
+      err.push(`${w}: unknown doneWhen "${String(a.doneWhen)}"`);
     if (a.alternatives !== undefined) {
       if (!Array.isArray(a.alternatives)) err.push(`${w}: alternatives must be an array`);
       else

@@ -4,7 +4,7 @@
 // video's scope port at 6:46) below it. The sucker's push-in keeps the lens shallow (framing hint 's09:sucker-in').
 import { waterConfig } from '../../../scene/water.config';
 import type { WalkStep } from '../types';
-import { ART, BR, CAM, RLL, UTIL, VEIN } from './ports';
+import { ART, BR, INF, RLL, ANT, VEIN } from './ports';
 
 const STUMPS = [VEIN, BR, ART] as const;
 /** T892b: step 8's see-through lower lobe stays while saline is in, so the stumps under it read from this view. */
@@ -15,14 +15,14 @@ const DRAIN_MS = Math.ceil(1000 / waterConfig.drainPerSec);
 
 export const step09: WalkStep = {
   step: 9,
-  scopePort: CAM,
+  scopePort: INF,
   beats: [
     {
       id: 'above',
       kind: 'transition',
       cam: { k: 'step' },
       ghost: GHOST,
-      say: 'The scope settles high in the camera port, where the saline will not reach the lens.',
+      say: 'The scope settles high in the inferior port, where the saline will not reach the lens.',
     },
     {
       id: 'irrigate',
@@ -55,9 +55,9 @@ export const step09: WalkStep = {
     {
       id: 'sucker-in',
       kind: 'insert',
-      act: { k: 'insert', tool: 'sucker', sub: 'suction', port: UTIL, target: 'bronchial_tree' },
+      act: { k: 'insert', tool: 'sucker', sub: 'suction', port: ANT, target: 'bronchial_tree' },
       ghost: GHOST,
-      say: 'The sucker comes in through the access incision.',
+      say: 'The sucker comes in through the anterior port.',
     },
     {
       id: 'suction',
@@ -77,5 +77,5 @@ export const step09: WalkStep = {
       say: 'Sucker out: the field is dry and the case is complete.',
     },
   ],
-  end: { finish: { fluidFilled: false, caseComplete: true }, state: {}, scopePort: CAM },
+  end: { finish: { fluidFilled: false, caseComplete: true }, state: {}, scopePort: INF },
 };

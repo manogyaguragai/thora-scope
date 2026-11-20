@@ -1,11 +1,19 @@
 // The single key-bindings config (CONTEXT §6.2). `code` is KeyboardEvent.code (layout-independent), `alt` extra
 // codes for the same action; `label` is the human-readable description for the help overlay (M3).
+import { PORTS } from '../content/anatomy';
+import { interactionConfig } from '../sim/interaction.config';
 export interface KeyBinding {
   readonly code: string;
   readonly alt?: readonly string[];
   readonly label: string;
   /** Help overlay section (ungrouped → 'General'). */
   readonly group?: string;
+}
+
+/** "Insert via" key label for the n-th port of interactionConfig.insertOrder (manifest label, lower-cased). */
+function insertViaLabel(n: number): string {
+  const id = interactionConfig.insertOrder[n] ?? '';
+  return `Insert the instrument via the ${(PORTS[id]?.label ?? id).toLowerCase()}`;
 }
 
 export const keybindings = {
@@ -37,13 +45,10 @@ export const keybindings = {
   // Instruments (§6.4): active with a tool slot (2–9).
   instrumentWithdraw: { code: 'Escape', label: 'Withdraw the instrument to its port', group: 'Tools' },
   // T850: "Insert via" (the picker beside the port chips; order = interactionConfig.insertOrder) + node sample.
-  insertVia1: { code: 'KeyC', label: 'Insert the instrument via the inferior camera port', group: 'Tools' },
-  insertVia2: { code: 'KeyN', label: 'Insert the instrument via the posterior port', group: 'Tools' },
-  insertVia3: {
-    code: 'KeyU',
-    label: 'Insert the instrument via the anterior access incision',
-    group: 'Tools',
-  },
+  // T912: labels from the manifest port labels (src/content/anatomy.json `ports`), in insertOrder.
+  insertVia1: { code: 'KeyC', label: insertViaLabel(0), group: 'Tools' },
+  insertVia2: { code: 'KeyN', label: insertViaLabel(1), group: 'Tools' },
+  insertVia3: { code: 'KeyU', label: insertViaLabel(2), group: 'Tools' },
   recordSample: { code: 'KeyS', label: 'Record the grasped lymph-node sample', group: 'Tools' },
   // Viewing aids (§6.5).
   toggleLabels: { code: 'KeyL', label: 'Toggle all structure labels', group: 'Views & labels' },
@@ -68,6 +73,23 @@ export const HOTBAR_KEYS = {
 
 /** Context-action keys (§6.3; not slots). Labels live with the actions in src/sim/hotbar.ts. */
 export const CONTEXT_KEYS = { bag: 'KeyB', ventilate: 'KeyA', hold: 'KeyG', chestTube: 'KeyT' } as const;
+
+/** T971 (owner 2026-11-20): with the stapler in hand a held modifier turns the wheel into a head control (WheelEvent
+ *  modifier flag per head axis); the plain wheel stays insert / withdraw for every tool. */
+type WheelModifier = 'shiftKey' | 'altKey' | 'ctrlKey' | 'metaKey';
+export const STAPLER_WHEEL = {
+  tilt: 'shiftKey', // bend the head left / right
+  angulate: 'altKey', // bend it up / down
+  roll: 'ctrlKey', // turn the jaws about the head's own axis
+  keys: ['Shift / Alt / Ctrl', 'Wheel'],
+  label: 'Stapler: bend the head left / right (Shift), up / down (Alt), rotate it (Ctrl)',
+} as const satisfies {
+  tilt: WheelModifier;
+  angulate: WheelModifier;
+  roll: WheelModifier;
+  keys: readonly string[];
+  label: string;
+};
 
 /** Does KeyboardEvent.code `code` trigger binding `b`? */
 export const matchesKey = (b: KeyBinding, code: string): boolean =>

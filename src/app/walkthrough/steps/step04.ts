@@ -7,7 +7,7 @@
 // they sit on and the glow marks the node being taken. The bed is framed on the bronchus (the bed-point framing
 // zooms the drop into a ball with no context).
 import type { Subject, WalkStep } from '../types';
-import { BR, CAM, RLL, RML, UTIL } from './ports';
+import { BR, INF, RLL, RML, ANT } from './ports';
 
 const NODES: Subject = ['LN_11R', 'LN_12R'];
 /** Framing: the nodes with the bronchus they sit on (11R alone is mostly under the lower lobe). */
@@ -17,13 +17,13 @@ const BED: Subject = { bed: true };
 
 export const step04: WalkStep = {
   step: 4,
-  scopePort: CAM,
+  scopePort: INF,
   beats: [
     {
       id: 'tension',
       kind: 'transition',
       act: { k: 'pose', key: 'retract_fissure', to: 1 },
-      say: 'The grasper in the access incision tilts the lobe up and out, opening the angle beside the middle lobe bronchus.',
+      say: 'The grasper in the anterior port tilts the lobe up and out, opening the angle beside the middle lobe bronchus.',
     },
     {
       id: 'nodes',
@@ -35,8 +35,8 @@ export const step04: WalkStep = {
     {
       id: 'ring-in',
       kind: 'insert',
-      act: { k: 'insert', tool: 'grasper', sub: 'ring', port: UTIL, target: ANGLE },
-      say: 'Ring forceps come in through the access incision.',
+      act: { k: 'insert', tool: 'grasper', sub: 'ring', port: ANT, target: ANGLE },
+      say: 'Ring forceps come in through the anterior port.',
     },
     {
       id: 'grasp-11r',
@@ -57,7 +57,7 @@ export const step04: WalkStep = {
     {
       id: 'ring-in-2',
       kind: 'insert',
-      act: { k: 'insert', tool: 'grasper', sub: 'ring', port: UTIL, target: NODE12 },
+      act: { k: 'insert', tool: 'grasper', sub: 'ring', port: ANT, target: NODE12 },
       say: 'The forceps go back in for node 12R.',
     },
     {
@@ -74,7 +74,7 @@ export const step04: WalkStep = {
       // T893b: no ease-back (it widened the optic to 72° and left 12R a speck in the rings); the node act's camera
       // follows the carry out instead, as for 11R.
       msg: 'Lymph node 12R sent for pathology',
-      say: 'Teased off the bronchus, it is carried up and out through the access incision.',
+      say: 'Teased off the bronchus, it is carried up and out through the anterior port.',
     },
     {
       id: 'ooze',
@@ -88,7 +88,7 @@ export const step04: WalkStep = {
     {
       id: 'cautery-in',
       kind: 'insert',
-      act: { k: 'insert', tool: 'cautery', port: UTIL, target: BED }, // the bed (cautery is not a bronchus tool)
+      act: { k: 'insert', tool: 'cautery', port: ANT, target: BED }, // the bed (cautery is not a bronchus tool)
       say: 'The cautery hook goes straight to the bleeding point.',
     },
     {
@@ -111,7 +111,7 @@ export const step04: WalkStep = {
     state: { retract_hilum: 1, retract_fissure: 1 },
     removed: ['LN_11R', 'LN_12R'],
     bedSealed: true,
-    holds: [{ port: UTIL, target: RML, key: 'retract_fissure' }],
-    scopePort: CAM,
+    holds: [{ port: ANT, target: RML, key: 'retract_fissure' }],
+    scopePort: INF,
   },
 };

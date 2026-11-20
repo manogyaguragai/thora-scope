@@ -1,9 +1,9 @@
 {
-  "$comment": "Single source of truth for the RML hilum model. v8+ drop-in = new file in assets_src + bump `source`; names/keys are the Blender contract (docs/BLENDER_PROMPT_v8.md). Read by scripts/optimize-assets.mjs, materials.config, morphs/state, steps, content.",
-  "version": "v8",
+  "$comment": "Single source of truth for the RML hilum model (v10). Drop-in = new file in assets_src + bump `source`; names/keys are the Blender contract (docs/BLENDER_PROMPT_v8.md, HILUM_SLICE_B §B1). `base` = the v3 context scene snapshot (Q10). Read by scripts/optimize-assets.mjs, materials.config, morphs/state, steps, content.",
+  "version": "v10",
   "collapseGain": 1,
-  "source": "assets_src/RML_v8.glb",
-  "base": "assets_src/thorax_sim_v3.glb",
+  "source": "assets_src/RML_v10.glb",
+  "base": "assets_base/thorax_context.glb",
   "morphs": [
     "collapse_RUL",
     "collapse_RML",
@@ -13,21 +13,86 @@
     "retract_fissure"
   ],
   "referenceCameras": ["cam_anterior_hilum"],
+  "nodes": {
+    "$comment": "T982 (HILUM_SLICE_B §B1): every v10 glb node and how it is treated. drawn = rendered + pickable; pickOnly = never rendered, kept for picking, labels and the phrenic danger zone (mediastinal_surface covers it); centreline = LINES polyline feeding a vein chain, never drawn; port = modelled sleeve (extras carry the points); camera = reference camera; dissectLayer1..3 = hilar fascia sheet, fill fat under it, connective strands. `morphs` = shape keys outside the shared six; `attributes` = custom vertex attributes; `look` = tissue look override.",
+    "lung_upper_lobe_right": { "role": "drawn" },
+    "lung_middle_lobe_right": { "role": "drawn" },
+    "lung_lower_lobe_right": { "role": "drawn" },
+    "pulmonary_artery_tree": { "role": "drawn" },
+    "middle_lobe_artery": { "role": "drawn" },
+    "middle_lobe_artery_A4": { "role": "drawn" },
+    "middle_lobe_artery_A5": { "role": "drawn" },
+    "pulmonary_vein_tree": { "role": "drawn" },
+    "middle_lobe_vein": { "role": "drawn" },
+    "middle_lobe_vein_V4": { "role": "drawn" },
+    "middle_lobe_vein_V5": { "role": "drawn" },
+    "bronchial_tree": { "role": "drawn" },
+    "middle_lobe_bronchus": { "role": "drawn" },
+    "middle_lobe_bronchus_B4": { "role": "drawn" },
+    "middle_lobe_bronchus_B5": { "role": "drawn" },
+    "LN_4R": { "role": "drawn" },
+    "LN_7": { "role": "drawn" },
+    "LN_10R": { "role": "drawn" },
+    "LN_11R": { "role": "drawn" },
+    "LN_12R": { "role": "drawn" },
+    "azygos_vein": { "role": "drawn" },
+    "mediastinal_surface": { "role": "drawn", "morphs": ["svc_fill"] },
+    "fissure_connective_tissue": { "role": "drawn", "look": "connective" },
+    "mediastinal_pleura_hilum": { "role": "dissectLayer1", "attributes": ["_VEIN_SHOW", "_THICK"] },
+    "hilar_fill_tissue": { "role": "dissectLayer2", "attributes": ["_VEIN_SHOW", "_THICK"] },
+    "hilar_connective_tissue": { "role": "dissectLayer3" },
+    "pericardium": { "role": "pickOnly" },
+    "superior_vena_cava": { "role": "pickOnly" },
+    "phrenic_nerve_right": { "role": "pickOnly" },
+    "mediastinal_fat": { "role": "pickOnly" },
+    "middle_lobe_vein_centreline": { "role": "centreline" },
+    "middle_lobe_vein_V4_centreline": { "role": "centreline" },
+    "middle_lobe_vein_V5_centreline": { "role": "centreline" },
+    "port_inferior_8ICS": { "role": "port" },
+    "port_anterosuperior_3ICS": { "role": "port" },
+    "port_anterior_5ICS": { "role": "port" },
+    "cam_anterior_hilum": { "role": "camera" }
+  },
+  "ports": {
+    "$comment": "T982 (HILUM_SLICE_B §B1): single source of port ids, UI labels and step 2–3 roles. Ids are the v10 glb node names (modelled sleeves; skin/pleura points + axis in their node extras). Roles are descriptive text only (behaviour in steps/actions). Entry order = port order (scope/tool cycling).",
+    "port_inferior_8ICS": {
+      "label": "Inferior port",
+      "role": "Lung grasper; vascular stapler after the hand-off"
+    },
+    "port_anterosuperior_3ICS": {
+      "label": "Anterior-superior port",
+      "role": "Peanut, clamps; holds retraction during stapling"
+    },
+    "port_anterior_5ICS": { "label": "Anterior port", "role": "Scope" }
+  },
   "renamedFromBase": { "mediastinal_fat": "mediastinal_fat_ct" },
   "trimFromBase": {
-    "$comment": "T846c build-time trim (scripts/optimize-assets.mjs): drop triangles whose centroid is within clearanceM of any model structure (except `except`) in any pose (morph-key sets), then islands < minIslandTris.",
+    "$comment": "T846c/T983 build-time trim (scripts/optimize-assets.mjs): drop base triangles whose centroid is within clearanceM of any model mesh whose manifest `nodes` role is in `roles` (except `except`), or within coverM of a `cover` mesh (generous: no show-through or z-fight where it covers the base mesh), in any pose (morph-key sets; each mesh takes the keys it has), then islands < minIslandTris.",
     "mediastinal_fat_ct": {
       "clearanceM": 0.006,
-      "minIslandTris": 200,
+      "roles": ["drawn", "pickOnly", "dissectLayer1", "dissectLayer2", "dissectLayer3"],
       "except": ["lung_upper_lobe_right", "lung_middle_lobe_right", "lung_lower_lobe_right", "pericardium"],
-      "poses": [[], ["collapse_RUL", "collapse_RML", "collapse_RLL", "retract_hilum"]]
+      "cover": { "mediastinal_surface": 0.02 },
+      "minIslandTris": 200,
+      "poses": [[], ["collapse_RUL", "collapse_RML", "collapse_RLL", "retract_hilum", "svc_fill"]]
     }
   },
-  "textureTransfer": {
-    "$comment": "T854 build-time (scripts/optimize-assets.mjs transferColors): model mesh ← base mesh colour map baked into COLOR_0 (point along the normal, rest pose). Delete an entry, or ship COLOR_0 / a colour map in the model, to skip.",
-    "lung_upper_lobe_right": "lung_upper_lobe_right",
-    "lung_middle_lobe_right": "lung_middle_lobe_right",
-    "lung_lower_lobe_right": "lung_lower_lobe_right"
+  "texturePacks": {
+    "$comment": "T982 (HILUM_SLICE_B §B2, Q12): v10 texture sets leave the glb at build time and ship as one KTX2 pack per tier (scripts/build-packs.mjs). Per set: maps shipped, master edge (px; never upscaled), meaning of the packed map's B channel (R occlusion, G roughness). tierPx = pack edge per quality tier (Ultra reuses 2K until 4K masters exist).",
+    "tierPx": { "low": 1024, "medium": 2048, "high": 2048, "ultra": 2048 },
+    "sets": {
+      "mediastinal_surface": {
+        "maps": ["basecolor", "normal", "orm"],
+        "masterPx": 2048,
+        "packedB": "fatThickness"
+      },
+      "hilar_fill_tissue": { "maps": ["basecolor", "normal", "orm"], "masterPx": 1024, "packedB": "height" },
+      "vein_wall": { "maps": ["basecolor", "normal", "orm"], "masterPx": 1024, "packedB": "height" },
+      "lung_pleura": { "maps": ["basecolor", "normal", "orm"], "masterPx": 1024, "packedB": "lobuleSpeckle" },
+      "artery_wall": { "maps": ["basecolor", "normal", "orm"], "masterPx": 1024, "packedB": "height" },
+      "inst_brushed": { "maps": ["normal", "orm"], "masterPx": 512, "packedB": "none" },
+      "stapler_deck": { "maps": ["basecolor"], "masterPx": 1024 }
+    }
   },
   "removedFromBase": [
     "tree_pulm_artery_base",
@@ -85,20 +150,29 @@
       "pulse": 0.4
     },
     "pulmonary_vein_tree": { "tissue": "vein", "group": "veins", "danger": "major", "pulse": 0.25 },
-    "middle_lobe_vein": { "tissue": "vein", "lobe": "RML", "group": "veins", "divideStep": 3, "pulse": 0.15 },
+    "middle_lobe_vein": {
+      "tissue": "vein",
+      "lobe": "RML",
+      "group": "veins",
+      "divideStep": 3,
+      "pulse": 0.15,
+      "centreline": { "object": "middle_lobe_vein_centreline", "heartSide": ["pulmonary_vein_tree"] }
+    },
     "middle_lobe_vein_V4": {
       "tissue": "vein",
       "lobe": "RML",
       "group": "veins",
       "divideStep": 3,
-      "pulse": 0.1
+      "pulse": 0.1,
+      "centreline": { "object": "middle_lobe_vein_V4_centreline", "heartSide": ["middle_lobe_vein"] }
     },
     "middle_lobe_vein_V5": {
       "tissue": "vein",
       "lobe": "RML",
       "group": "veins",
       "divideStep": 3,
-      "pulse": 0.1
+      "pulse": 0.1,
+      "centreline": { "object": "middle_lobe_vein_V5_centreline", "heartSide": ["middle_lobe_vein"] }
     },
     "bronchial_tree": { "tissue": "bronchus", "group": "airway", "danger": "major" },
     "middle_lobe_bronchus": { "tissue": "bronchus", "lobe": "RML", "group": "airway", "divideStep": 5 },

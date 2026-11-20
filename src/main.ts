@@ -14,8 +14,10 @@ import {
 } from './core/adaptiveResolution';
 import { config } from './core/config';
 import { armReady } from './core/perf';
-import { pickQuality } from './core/quality';
-import type { QualityName, QualityPreset } from './core/quality';
+import { pickQuality, saveBenchResult } from './core/quality';
+import type { QualityName, QualityPick } from './core/quality';
+import { runTierBenchmark } from './core/tierBenchmark';
+import { setContactShadowEnabled } from './scene/contactShadow';
 import { createRenderer, holdRendering, releaseRendering, requestRender, startLoop } from './core/renderer';
 import {
   registerWarmupHook,
@@ -30,7 +32,15 @@ import type { CameraRig, ViewMode } from './scene/cameras';
 import { buildOtRoom } from './scene/otRoom';
 import type { OtRoom } from './scene/otRoom';
 import { createPostFx } from './scene/postfx';
-import { applyRealism, setFade, setHeartbeat } from './scene/materials';
+import {
+  applyRealism,
+  graspUniforms,
+  setChainRow,
+  setFade,
+  setHeartbeat,
+  setWetFilmScale,
+} from './scene/materials';
+import { setCentrelinePoints } from './scene/veinCentreline';
 import { buildMorphBindings, collectMorphMeshes, updateMorphs } from './scene/morphs';
 import type { MorphBindings } from './scene/morphs';
 import { ANATOMY } from './content/anatomy';
@@ -56,6 +66,7 @@ const params = new URLSearchParams(location.search);
 // M3 controls + BVH picking: own chunk (keeps the initial JS in budget), fetched beside the glb download.
 const m3Chunk = import('./app/wireM3');
 const m4Chunk = import('./app/wireM4'); // M4 instruments + actions, own chunk
+const veinChunk = import('./scene/veinChain'); // T922 vein chains (XPBD solver), built after the centreline fit
 const stumpsChunk = import('./scene/stumps'); // T834 division stumps (built at load)
 const fissureChunk = import('./scene/fissureGuide'); // T851 step-7 dotted fissure guide (built at load)
 // T863 (FEEDBACK_GUIDED_v1 §2.4): every other lazy chunk (modes, panels, debrief, vitals) is fetched now and awaited
@@ -117,6 +128,8 @@ declare global {
       walkthrough?: import('./app/walkthrough/types').WalkthroughHook;
       /** T861 walkthrough highlight (types.ts HighlightApi); set at load. */
       highlight?: import('./scene/highlight').Highlight;
+      /** T922 chain-driven veins (test hooks: pushTest, stats, setEnabled); null until the model is loaded. */
+      veinChain?: import('./scene/veinChain').VeinChain | null;
     };
   }
 }
@@ -164,18 +177,18 @@ if (params.has('holdload')) {
 
 function makeRenderer(app: HTMLElement): {
   renderer: ReturnType<typeof createRenderer>;
-  name: QualityName;
-  preset: QualityPreset;
+  pick: QualityPick;
   locked: boolean;
 } {
-  // Persisted settings choice; ?quality= still wins. A chosen preset adapts unless locked (or set by URL).
+  // T950 tier: ?quality= wins, then the persisted settings choice, then the stored benchmark result, else the device
+  // class. A chosen tier adapts unless locked (or set by URL). The benchmark runs only when nothing is stored.
   const choice = loadQualityChoice();
   const locked = choice.locked || params.has('quality');
-  if (choice.preset && !params.has('quality')) params.set('quality', choice.preset);
-  const { name, preset } = pickQuality(params); // throws if WebGL2 is missing
-  window.__perf.preset = name;
+  const pick = pickQuality(params, choice.preset); // throws if WebGL2 is missing
+  const benchmark = pick.benchmark && !choice.locked;
+  window.__perf.preset = pick.name;
   try {
-    return { renderer: createRenderer(app, preset), name, preset, locked };
+    return { renderer: createRenderer(app, pick.preset), pick: { ...pick, benchmark }, locked };
   } catch {
     throw new Error('WebGL2 is not available. Use a current desktop Chrome, Edge, Firefox or Safari.');
   }
@@ -184,14 +197,20 @@ function makeRenderer(app: HTMLElement): {
 async function main(): Promise<void> {
   const app = document.getElementById('app');
   if (!app) throw new Error('#app missing');
-  const { renderer, name, preset, locked } = makeRenderer(app);
+  const { renderer, pick, locked } = makeRenderer(app);
+  const { name, preset } = pick;
+  setContactShadowEnabled(preset.contactShadow); // T950 tier switches (uniform / load-time values only)
+  setWetFilmScale(preset.wetFilm);
   if (params.has('failload')) throw new Error('Forced load failure (?failload).');
   const post = createPostFx(renderer, preset);
   let quality = name;
   const adaptive = new AdaptiveResolution(Math.min(window.devicePixelRatio, preset.maxPixelRatio));
+  adaptive.setMaxRatio(Math.min(window.devicePixelRatio, preset.maxPixelRatio), preset.minRatio); // T950 tier floor
   adaptive.setLocked(locked);
   if (params.has('perf'))
     void import('./ui/perfOverlay').then((m) => m.mountPerfOverlay(() => renderer.getPixelRatio()));
+  // T924: ?tune panel (lazy chunk, never fetched without ?tune): live config tuning + JSON export.
+  if (params.has('tune')) void import('./ui/tunePanel').then((m) => m.mountTunePanel());
   // Sustained low fps at the minimum ratio: step down one preset via uniforms + ratio ceiling only.
   // ponytail: MSAA / half-res targets keep the load-time preset (changing them needs a reload).
   const downgrade = (): void => {
@@ -200,7 +219,8 @@ async function main(): Promise<void> {
     window.__perf.preset = quality;
     post.uniforms.uCA.value = p.postFx.chromaticAberration ? config.postfx.chromaticAberration : 0;
     post.uniforms.uGrain.value = p.postFx.grain ? config.postfx.grain : 0;
-    adaptive.setMaxRatio(Math.min(window.devicePixelRatio, p.maxPixelRatio)); // clears the request
+    setContactShadowEnabled(p.contactShadow);
+    adaptive.setMaxRatio(Math.min(window.devicePixelRatio, p.maxPixelRatio), p.minRatio); // clears the request
   };
   const scene = new Scene();
   // viewCamera: the one rendered camera; the rig (created at load) drives its pose for scope + outside views.
@@ -242,6 +262,7 @@ async function main(): Promise<void> {
     if (sim.morphs) updateMorphs(sim.morphs, state);
     sim.m3?.update(now);
     sim.m4?.update(now);
+    sim.veinChain?.update(now); // T922: after morphs (channel values) and M4 (grasp offset, instruments)
     if (sim.m4) sim.fissure?.update(state, sim.m4.finish);
     sim.highlight?.update(now);
     sim.m5?.update(now);
@@ -285,11 +306,23 @@ async function main(): Promise<void> {
   ]);
   const { buildHighlight } = await import('./scene/highlight'); // T861 (shares the fissure-guide chunk)
   registerWarmupHook(async () => void (await lateChunks));
+  // T950: first visit (nothing stored): time the tiers offscreen. The result applies from the next load; a lower
+  // result steps this session down now via the no-recompile downgrade path (a higher one waits for the reload).
+  if (pick.benchmark)
+    registerWarmupHook(async (r) => {
+      const b = await runTierBenchmark(r, scene, camera, pick.gpuClass);
+      saveBenchResult({ tier: b.tier, gpu: pick.gpu });
+      const ms = Object.entries(b.frameMs).map(([q, t]) => `${q} ${t.toFixed(1)}`);
+      console.info(`[quality] benchmark ${b.ms.toFixed(0)} ms · ${ms.join(' · ')} ms/frame → ${b.tier}`);
+      const order: readonly QualityName[] = config.quality.order;
+      while (order.indexOf(quality) > order.indexOf(b.tier)) downgrade();
+    });
+  setCentrelinePoints(preset.chainPoints); // T922: vein chain K = the tier's chainPoints (fixed for the session)
   const { axis } = await runLoadingStages(
     renderer,
     scene,
     camera,
-    (gltf) => {
+    (gltf, instrumentsGlb) => {
       const m = gltf.scene;
       scene.add(m);
       registerWarmupObject(applyRealism(scene, renderer, camera, m)); // X-ray variants compile in stage 4
@@ -349,6 +382,7 @@ async function main(): Promise<void> {
       const m4 = (sim.m4 = wireM4({
         ...ctx,
         m3,
+        instrumentsGlb, // T1007/T1008: modelled grasper, peanut, stapler
         scene,
         renderer,
         preset,
@@ -370,7 +404,20 @@ async function main(): Promise<void> {
       m5Ctx = { ...ui, m3, m4, gain: post.uniforms.uGain, setStep: sim.setStep, setView: sim.setView };
     },
     preset.textureDownscale,
+    name, // T986: this tier's texture pack only
   );
+  // T922: the centrelines are fitted inside runLoadingStages (after place), so the chains are built here.
+  sim.veinChain = (await veinChunk).buildVeinChain({
+    root: scene,
+    values: () => sim.morphs?.values ?? null,
+    heartbeat: () => state.heartbeat,
+    grasp: graspUniforms,
+    instruments: () => sim.m4?.inst.root ?? null,
+    setRow: setChainRow,
+  });
+  // T923: vein division = chain split (M4 fire), over-stretch → the practice bleed (wireM5 sets m4.onOverstretch).
+  if (sim.m4) sim.m4.veinChain = sim.veinChain;
+  if (sim.veinChain) sim.veinChain.onOverstretch = (name, p) => sim.m4?.onOverstretch?.(name, p);
   axisLine = axis;
   showHover(null);
   // Visible loop only after all five stages; "ready" once the lens has opened.

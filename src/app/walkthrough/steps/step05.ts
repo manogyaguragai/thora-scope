@@ -6,7 +6,7 @@
 // RML off-axis, RUL hidden, RLL spills; the horizontal cleft flips the horizon), so the clamp test eases back from
 // the closed stapler (same pose before and during the test breath, so the lobes can be seen swelling).
 import type { WalkStep } from '../types';
-import { ART, BR, CAM, POST, RML, UTIL, VEIN } from './ports';
+import { ART, BR, INF, ASUP, RML, ANT, VEIN } from './ports';
 
 /** T885b: the clamp-test overview eases this far back out of the closed-stapler view (cam 'wide'). */
 const WIDE_BACK_M = 0.015;
@@ -16,7 +16,7 @@ const HILUM = [VEIN, BR, ART] as const;
 
 export const step05: WalkStep = {
   step: 5,
-  scopePort: CAM,
+  scopePort: INF,
   beats: [
     {
       id: 'bronchus',
@@ -28,8 +28,8 @@ export const step05: WalkStep = {
     {
       id: 'clamp-in',
       kind: 'insert',
-      act: { k: 'insert', tool: 'clamp', port: UTIL, target: BR },
-      say: 'A blunt curved clamp comes in through the access incision.',
+      act: { k: 'insert', tool: 'clamp', port: ANT, target: BR },
+      say: 'A blunt curved clamp comes in through the anterior port.',
     },
     {
       id: 'passage',
@@ -50,8 +50,8 @@ export const step05: WalkStep = {
     {
       id: 'stapler-in',
       kind: 'insert',
-      act: { k: 'insert', tool: 'stapler', sub: 'bronchial', port: POST, target: BR },
-      say: 'A stapler with a thick-tissue bronchial reload follows the passage from the posterior port.',
+      act: { k: 'insert', tool: 'stapler', sub: 'bronchial', port: ASUP, target: BR },
+      say: 'A stapler with a thick-tissue bronchial reload follows the passage from the anterior-superior port.',
     },
     {
       id: 'close',
@@ -120,7 +120,7 @@ export const step05: WalkStep = {
     finish: { bronchusClamped: true, bronchusTestPassed: true, bronchusDivided: true },
     state: { retract_hilum: 1, retract_fissure: 1 },
     divided: [BR],
-    holds: [{ port: UTIL, target: RML, key: 'retract_fissure' }],
-    scopePort: CAM,
+    holds: [{ port: ANT, target: RML, key: 'retract_fissure' }],
+    scopePort: INF,
   },
 };

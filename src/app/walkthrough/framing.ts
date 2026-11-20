@@ -92,6 +92,8 @@ export interface Limits {
   big?: { min: number; max: number };
   /** T891: offset limit of a beat override (framing.beatOverrides offsetMax), else framing.offsetMax. */
   off?: number;
+  /** T988: a beat override's lensClear: false (fixed owner-verified lens near the wall) drops the lens-clear check. */
+  anyLens?: boolean;
 }
 
 /** Coverage band for a subject key (a multi-name subject: the widest of its names' overrides). */
@@ -189,7 +191,7 @@ export function judge(out: MutableFraming, lim0: Limits): boolean {
     out.spill <= F.spillMax &&
     out.nearM >= F.minDistM &&
     out.width <= F.big.widthMax &&
-    out.clear;
+    (out.clear || lim0.anyLens === true);
   return out.pass;
 }
 
@@ -201,7 +203,9 @@ export function miss(f: MutableFraming, lim0: Limits): number {
   const c = Math.max(0, lim.min - f.coverage) / lim.min + Math.max(0, f.coverage - lim.max);
   const u = Math.max(0, (lim0.un ?? F.unoccludedMin) - f.unoccluded) + (f.tipInside === false ? 0.5 : 0);
   const close = Math.max(0, f.spill - F.spillMax) + Math.max(0, F.minDistM - f.nearM) / F.minDistM;
-  return o + c + u + close + Math.max(0, f.width - F.big.widthMax) + (f.clear ? 0 : 1);
+  return (
+    o + c + u + close + Math.max(0, f.width - F.big.widthMax) + (f.clear || lim0.anyLens === true ? 0 : 1)
+  );
 }
 
 // ── Runtime ──
@@ -324,7 +328,9 @@ export class Framer {
       vi: Int32Array.from(vi),
       pts,
     };
-    if (typeof s === 'string' || Array.isArray(s) || 'fissure' in s) this.cache.set(key, set);
+    // T988c: an empty set (meshes not built yet, e.g. stumps at the load-time precache) is not kept.
+    if (mesh.length && (typeof s === 'string' || Array.isArray(s) || 'fissure' in s))
+      this.cache.set(key, set);
     return set;
   }
 
@@ -337,6 +343,7 @@ export class Framer {
     lims.big.min = o?.min ?? F.big.coverage.min;
     lims.big.max = o?.max ?? F.big.coverage.max;
     lims.off = o?.offsetMax;
+    lims.anyLens = o?.lensClear === false;
     return lims;
   }
 
@@ -681,6 +688,32 @@ export function aimRig(scope: ScopeRig, portId: string, target: Vector3, depthM:
   return true;
 }
 
+/** T988: the rig in `portId` with the lens at `lens` looking at `target` (snapTo puts the shaft on the port's
+ *  pleura → lens line; view level, vertical fov `fovDeg`), clamped out of tissue. False (rig unchanged) when it leaves the pivot cone. */
+export function lensAt(
+  scope: ScopeRig,
+  portId: string,
+  lens: Vector3,
+  target: Vector3,
+  fovDeg: number = RIG.fovDeg,
+): boolean {
+  if (!scope.ports.some((p) => p.id === portId)) return false;
+  saveRig(scope, lensPrev);
+  pose.position.copy(lens);
+  if (horizonOn) levelLook(target);
+  else pose.quaternion.setFromRotationMatrix(tLook.lookAt(lens, target, Y_UP));
+  pose.fov = fovDeg;
+  scope.snapTo(pose, portId);
+  scope.horizonLock = !horizonOn;
+  clampToTissue(scope);
+  if (lensInside(scope)) return true;
+  loadRig(scope, lensPrev);
+  return false;
+}
+const lensPrev = newSnap();
+const lensV = new Vector3();
+const Y_UP = new Vector3(0, 1, 0);
+
 /** T871: aim the rig in `portId` so `set`'s bbox centre lies on the view axis, lens `depthM` in (a 'wide' ease back
  *  keeps the subject centred). False (rig unchanged meaning undefined) when an aim leaves the pivot cone. */
 export function centreOn(
@@ -723,6 +756,15 @@ export function searchPose(
   // Author hints (walkthrough.config.ts framing.hints): per 'sNN:beatId', else per subject key.
   const hint = F.hints[beatKey] ?? F.hints[set.key];
   if (hint?.aim) aim.fromArray(hint.aim);
+  // T988: a fixed lens (owner-verified view): no search, the framing measured from there; with a hold to show, the
+  // view turns `heldAim` of the way toward the holding jaws (the lens stays put).
+  if (hint?.lens && hint.aim) {
+    if (hint.heldAim !== undefined && fr.wantHeld && fr.heldPoint(held)) aim.lerp(held, hint.heldAim);
+  }
+  if (hint?.lens && hint.aim && lensAt(scope, portId, lensV.fromArray(hint.lens), aim, hint.fovDeg)) {
+    fr.measure(set, fr.place(scope), tip, out, true);
+    return out.pass;
+  }
   // T891 G8: part-way toward the beat's glow subject, kept there (no re-aim on the subject's bbox).
   const toward = hint?.toward !== undefined && fr.glowAt !== null;
   if (toward) aim.lerp(fr.glowAt as Vector3, hint?.toward ?? 0);

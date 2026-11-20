@@ -5,6 +5,7 @@ import procedure from '../../src/content/procedure_steps.json';
 import { ANATOMY, hiddenAtStep } from '../../src/content/anatomy';
 import { config } from '../../src/core/config';
 import { keepOutside, lerpPose, makePose } from '../../src/scene/cameras';
+import { dissectionConfig } from '../../src/sim/dissection.config';
 import { createState, updateTweens } from '../../src/sim/state';
 import { applyStep, applyVisibility, createStepVisibility, STEPS } from '../../src/sim/steps';
 import type { Toggleable } from '../../src/sim/steps';
@@ -52,11 +53,12 @@ describe('applyStep', () => {
     const step = applyStep(vis, s, 3, true);
     expect(step.camera).toBe('cam_3_RML_vein_zoom');
     expect(step.aimAtHilum).toBe(true);
-    expect(s).toMatchObject({ step: 3, camera: step.camera, port: 'port_utility_5ICS' });
+    expect(s).toMatchObject({ step: 3, camera: step.camera, port: 'port_anterior_5ICS' });
     expect(s.deflate_RML).toBe(1);
     expect(s.retract_hilum).toBe(1);
     expect(s.retract_posterior).toBe(0); // legacy key, absent from the step table → 0
-    for (const n of step.hidden) expect(shown(n)).toBe(false);
+    // T1002: Guided (the default mode) keeps the fascia sheet shown through step 3 (dissection.config guidedShownThrough).
+    for (const n of step.hidden) expect(shown(n)).toBe((dissectionConfig.guidedShownThrough[n] ?? 0) >= 3);
     const vein = Object.keys(ANATOMY.structures).filter((n) => ANATOMY.structures[n]?.divideStep === 3);
     expect(vein.length).toBeGreaterThan(0);
     for (const n of vein) expect(shown(n)).toBe(true); // divided in step 3: hidden from step 4 on

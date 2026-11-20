@@ -40,7 +40,7 @@ export const IDENTIFY_ITEMS: readonly IdentifyItem[] = [
   },
   {
     node: 'mediastinal_pleura_hilum',
-    prompt: 'Click the thin see-through layer that the hook opens first over the front of the hilum.',
+    prompt: 'Click the thin see-through layer that the peanut opens first over the front of the hilum.',
     accept: ['mediastinal_pleura_hilum'],
   },
   {
@@ -124,9 +124,9 @@ export const IDENTIFY_ITEMS: readonly IdentifyItem[] = [
     accept: ['pulmonary_vein_tree'],
   },
   {
-    node: 'port_utility_5ICS',
+    node: 'port_anterior_5ICS',
     prompt: 'Click the larger front incision through which the bagged lobe is taken out.',
-    accept: ['port_utility_5ICS'],
+    accept: ['port_anterior_5ICS'],
   },
 ];
 
@@ -160,7 +160,7 @@ export const NEXT_STEP_ITEMS: readonly NextStepItem[] = [
   {
     situation: 'A thin shiny layer still covers the superior pulmonary vein and the middle lobe vein.',
     options: [
-      'Open that layer with the hook, staying on it',
+      'Open that layer with the peanut, staying on it',
       'Staple through it together with the vein',
       'Leave it and pass the clamp blindly',
     ],
@@ -273,8 +273,8 @@ export const NEXT_STEP_ITEMS: readonly NextStepItem[] = [
   {
     situation: 'The lobe is completely free inside the chest.',
     options: [
-      'Pull it out bare through the access incision',
-      'Put it in a retrieval bag and remove it through the access incision',
+      'Pull it out bare through the anterior port',
+      'Put it in a retrieval bag and remove it through the anterior port',
       'Leave it until the chest tube is in',
     ],
     correctIndex: 1,

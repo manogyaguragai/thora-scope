@@ -2,43 +2,115 @@
 // Hilum names come from the model manifest (src/content/anatomy.json via anatomy.ts), never literals here.
 import { ANATOMY, structuresWhere } from '../content/anatomy';
 import { FISSURE_SEGMENTS } from '../scene/fissureGuide.config';
+import { registerTunable } from './tuning';
 const base = import.meta.env.BASE_URL;
 // One step transition window: rig camera move, deflate/retract tweens and guided visibility fades stay in sync.
 const STEP_TRANSITION_MS = 1500;
 
+/** T986: per-tier KTX2 texture pack (public/models/tex_<id>.glb, scripts/build-packs.mjs). */
+export type TexturePackId = '1k' | '2k';
+
+/** One quality tier (T950). `stageB` = hooks for HILUM stage B (texture packs, AO, shadow maps, lobe physics):
+ *  typed now; texturePack (T986) is live, the rest stay false until stage B builds them. */
+export interface QualityTierConfig {
+  maxPixelRatio: number;
+  minRatio: number;
+  antialias: boolean;
+  postFx: { distortion: boolean; chromaticAberration: boolean; grain: boolean; sceneScale: number };
+  particleCap: number;
+  textureDownscale: boolean;
+  wetFilm: number;
+  contactShadow: boolean;
+  chainPoints: number;
+  stageB: {
+    /** Pack fetched at load (only this one); packAnisotropy = its textures' anisotropy (capped by the GPU). */
+    texturePack: TexturePackId;
+    packAnisotropy: number;
+    ao: boolean;
+    shadowMaps: boolean;
+    lobePhysics: boolean;
+  };
+}
+
 export const config = {
   modelUrl: `${base}models/thorax_sim.opt.glb`,
+  // T986 (HILUM_SLICE_B §B1, Q12): one texture-only glb per pack id; Ultra reuses 2k until 4K masters exist.
+  texturePackUrl: { '1k': `${base}models/tex_1k.glb`, '2k': `${base}models/tex_2k.glb` } as Readonly<
+    Record<TexturePackId, string>
+  >,
   decoderPath: `${base}decoders/`,
   renderer: {
     toneMappingExposure: 1, // read by the post pass's ACES; pixel-ratio cap + MSAA come from the quality preset
   },
-  // Quality presets (§6.9 device check, §6.10). Default picked by core/quality.ts; `?quality=` overrides.
+  // Quality tiers (§6.9 device check, §6.10; HILUM_SLICE_A §A8). Default = device check capped benchmark
+  // (core/quality.ts selectTier); settings override (reload); `?quality=` wins. Tiers are fixed at load: a tier
+  // change reloads, the runtime auto-downgrade only touches uniforms + the pixel-ratio range (never a recompile).
   quality: {
     presets: {
       low: {
         maxPixelRatio: 1,
+        minRatio: 0.6, // T950: adaptive-resolution floor for this tier (§6.10 global floor)
         antialias: false,
-        postFx: { distortion: true, chromaticAberration: false, grain: false, sceneScale: 0.5 },
+        // T900: sceneScale 0.5 → 0.7 (0.5 = a 2× bilinear upscale: the 'soft, upscaled' look; ≈ 2× scene fill cost)
+        postFx: { distortion: true, chromaticAberration: false, grain: false, sceneScale: 0.7 },
         particleCap: 64, // per pool (smoke, blood, bubbles)
         textureDownscale: true,
+        wetFilm: 0.7, // clearcoat micro-normal (wet glint) scale, load time (Low: dimmer glints); 0 < x ≤ 1 (never 0: define change)
+        contactShadow: true, // T940 instrument contact shadow (strength uniforms; off = 0, no recompile)
+        chainPoints: 8, // T922 vein chain particles per vein; load time (hook: must match veinCentreline points)
+        stageB: { texturePack: '1k', packAnisotropy: 2, ao: false, shadowMaps: false, lobePhysics: false }, // stage B: empty hooks
       },
       medium: {
         maxPixelRatio: 1.25,
+        minRatio: 0.75,
         antialias: true,
-        postFx: { distortion: true, chromaticAberration: true, grain: true, sceneScale: 0.75 },
+        // T900: 0.75 → 1 (native); adaptive resolution handles load (it scales the drawing buffer, not this)
+        postFx: { distortion: true, chromaticAberration: true, grain: true, sceneScale: 1 },
         particleCap: 256,
         textureDownscale: false,
+        wetFilm: 1,
+        contactShadow: true,
+        chainPoints: 12,
+        stageB: { texturePack: '2k', packAnisotropy: 4, ao: false, shadowMaps: false, lobePhysics: false }, // stage B
       },
       high: {
-        maxPixelRatio: 1.5, // §6.10: adaptive resolution never exceeds min(dpr, 1.5)
+        maxPixelRatio: 1.5, // §6.10: adaptive resolution never exceeds min(dpr, 1.5) below Ultra
+        minRatio: 0.85,
         antialias: true,
         postFx: { distortion: true, chromaticAberration: true, grain: true, sceneScale: 1 },
         particleCap: 512,
         textureDownscale: false,
+        wetFilm: 1,
+        contactShadow: true,
+        chainPoints: 16,
+        stageB: { texturePack: '2k', packAnisotropy: 8, ao: false, shadowMaps: false, lobePhysics: false }, // stage B
       },
-    },
-    order: ['low', 'medium', 'high'], // lowest → highest; auto-downgrade walks down this list
+      ultra: {
+        maxPixelRatio: 2, // T950: Ultra only: min(dpr, 2) (strong discrete GPUs on HiDPI screens)
+        minRatio: 1,
+        antialias: true,
+        postFx: { distortion: true, chromaticAberration: true, grain: true, sceneScale: 1 },
+        particleCap: 512,
+        textureDownscale: false,
+        wetFilm: 1,
+        contactShadow: true,
+        chainPoints: 16,
+        stageB: { texturePack: '2k', packAnisotropy: 16, ao: false, shadowMaps: false, lobePhysics: false }, // stage B
+      },
+    } satisfies Record<string, QualityTierConfig>,
+    order: ['low', 'medium', 'high', 'ultra'], // lowest → highest; auto-downgrade walks down this list
     storageKey: 'thorascope.quality', // localStorage: { preset, locked } user override
+    // T950 loading benchmark: the heaviest view (outside, per docs/PERF.md) rendered offscreen at each candidate tier
+    // from the GPU-class cap downward; the highest tier whose scene frame ≤ maxFrameMs wins. Skipped when ?quality=,
+    // a stored settings choice or a stored result for the same GPU exists.
+    benchmark: {
+      budgetMs: 2000, // total time cap; untested tiers count as failed
+      warmupFrames: 2, // per tier, untimed (target allocation, first-use uploads)
+      frames: 8, // timed renders per tier (one GPU sync at the end)
+      capAboveClass: 1, // tiers above the device class the benchmark may promote to (never from the low class)
+      maxFrameMs: 12, // scene-only render; leaves headroom for post + sim inside 60 Hz (16.7 ms)
+      storageKey: 'thorascope.qualityBench', // localStorage: { tier, gpu } (re-run when the GPU string changes)
+    },
     device: {
       lowMaxCores: 2, // ≤ this many logical cores → low
       lowMaxMemoryGB: 2, // navigator.deviceMemory ≤ this → low
@@ -74,7 +146,7 @@ export const config = {
     // T844 step 9 (leak test, v8): lens 11 mm in from the camera-port pleura (−0.163, 0.0842, 0.0136) toward the
     // bronchial stump, y ≈ 0.080 = ≥ 5 mm above the capped water top (waterConfig.maxTopY), looking down over the hilum.
     // T846b v8: the collapsed middle lobe covers the hilum on the portAim axis of steps 2–4 and 6 (retract_hilum
-    // leaves it in place). Lenses re-picked by a sweep from the step port (port_utility_5ICS, shaft clear, optic
+    // leaves it in place). Lenses re-picked by a sweep from the step port (port_anterior_5ICS, shaft clear, optic
     // ≤ 55°) for the most STEP_FOCUS pixels; target = a focus structure's centroid. They override portAim (cameras.ts).
     poseFix: [
       { camera: 'cam_7_reinflation', position: [-0.1528, 0.0803, 0.0127], target: [-0.0285, 0.0326, 0.0013] },
@@ -96,10 +168,13 @@ export const config = {
         position: [-0.0686, 0.0279, 0.0198],
         target: [-0.0368, 0.029, -0.0134],
       },
+      // T988c v10: the old lens saw the arteries' trunk only (0.3 % middle lobe artery); re-picked by a real-frame sweep
+      // over the anterior port's cone, aimed near the A4/A5 centroid: artery in the window between the lobes (closeup
+      // probe: 3.9 % focus, 7.1 % dark lung).
       {
         camera: 'cam_5_RML_arteries',
-        position: [-0.0707, 0.069, 0.0215],
-        target: [-0.0353, 0.0375, -0.0036],
+        position: [-0.0744, 0.0755, 0.0046],
+        target: [-0.0429, 0.072, -0.0244],
       },
     ] as readonly { camera: string; position: readonly number[]; target: readonly number[] }[],
     // T830 port-aimed step views (steps with `aimAtHilum`): the reference camera's (anatomy.json referenceCameras[0])
@@ -187,7 +262,7 @@ export const config = {
   },
   // Fulcrum thoracoscope rig (§6.2, src/sim/scopeRig.ts) + its input mapping.
   scopeRig: {
-    defaultPort: 'port_camera_8ICS',
+    defaultPort: 'port_inferior_8ICS',
     depthM: { min: 0.01, max: 0.16, default: 0.05 }, // step cameras sit 4–13 cm past the pleura
     coneDeg: 100, // shaft vs. port axis; the authored cam_6 is ~95° off its port axis (asset limitation, §7.6)
     // T843: user pivots can't tilt the shaft further than this off the port axis (it would leave the chest through
@@ -256,8 +331,8 @@ export const config = {
     probeReachTopFrac: 0.5, // … spread over this port-facing fraction of the vertices (ranked by angle to the axis)
     // Adaptive resolution + preset auto-downgrade (§6.10). Units: ms, fps, pixel ratio.
     adaptive: {
-      minRatio: 0.6, // §6.10 floor
-      maxRatio: 1.5, // §6.10 ceiling; the preset's maxPixelRatio and devicePixelRatio cap it further
+      minRatio: 0.6, // §6.10 floor (default; each tier passes its own presets.*.minRatio, T950)
+      maxRatio: 2, // T950: Ultra's ceiling; each tier's maxPixelRatio (≤ 1.5 below Ultra, §6.10) and dpr cap it
       step: 0.1, // pixel-ratio change per adjustment
       precision: 100, // ratios rounded to 1/precision (no float drift from repeated ± step)
       windowMs: 500, // frame times are judged per window of this much frame time
@@ -294,12 +369,17 @@ export const config = {
     msaaSamples: 4, // HDR scene target samples when the preset has antialias
     // HDR scene target size vs. the drawing buffer = the preset's postFx.sceneScale (T806: medium 0.5 → 0.75).
     // Cheap edge AA in the combined pass (FXAA-style: 4 luma taps → 2 taps along the edge), all presets, both views.
+    // T900: was amount 1 / threshold 0.03 / rel 0.15 → it also fired on texture detail (3.8–11.7 % of texels: speckle,
+    // vessel lines) and smeared it; now only real silhouettes, and not fully.
     edgeAA: {
-      amount: 1, // blend toward the along-edge average at full contrast
-      threshold: 0.03, // local luma range (tone-compressed) below this = not an edge
-      relThreshold: 0.15, // … or below this fraction of the local max
-      spanTexels: 1.0, // along-edge tap distance, scene texels
+      amount: 1, // blend toward the along-edge average at full contrast (T900b 0.7 → 1: Low silhouettes were jagged)
+      threshold: 0.05, // local luma range (tone-compressed) below this = not an edge
+      relThreshold: 0.15, // … or below this fraction of the local max (T900b 0.3 → 0.22; T961 → 0.15: dark silhouettes stair-stepped)
+      spanTexels: 1.5, // along-edge tap distance, scene texels (T961: 1.0 → 1.5, smoother long edges)
     },
+    // T900 mild unsharp mask on non-edge texels (same 4 taps as the edge AA, no extra pass): detail × amount is added
+    // back, clamped to ± maxRel of the texel's own value (no ringing on speckle / glints).
+    sharpen: { amount: 0.3, maxRel: 0.25 }, // T961: amount 0.5 → 0.3 (re-hardened the AA'd edges)
     // Wet-glint shoulder (T806): HDR min channel (after exposure, before ACES) in [lo, hi] fades toward white. White
     // speculars lift all channels, saturated pink diffuse doesn't, so peaks read as the frames' small white glints
     // without lifting the mids (step 1/3/5 near-white 0.13/0.86/0.24 % → 0.14/2.0/0.78 %; refs 0.1–3.4 %).
@@ -325,12 +405,25 @@ export const config = {
     autoExposure: {
       hz: 4, // meter renders + async read-backs per second
       size: 16, // meter target is size × size
-      key: 0.22, // target log-average luminance after exposure (T801: 0.22 → step 1 mean 178/123/133, R≥250 0.01 %)
+      // target log-average luminance after exposure (T801: 0.22 → step 1 mean 178/123/133, R≥250 0.01 %). T900: now
+      // centre-weighted (near tissue), so near stays at the frames' brightness and the far field falls below it.
+      key: 0.22,
       minLog2: -12, // packed log2-luminance range of the RGBA8 meter
       maxLog2: 4,
-      min: 0.25, // auto-exposure clamp
-      max: 4,
-      adaptMs: 400, // easing time constant
+      // auto-exposure clamp. T900 0.25 → 0.05: lens → tissue 5–7 cm under the headlight needs < 0.25, so it sat pinned
+      // at the clamp and near tissue clipped white (and the meter could not hold it).
+      min: 0.05,
+      // T900: meter cells darker than this (log2 scene luminance) count as this, so a dark far cavity or a black
+      // object at the centre cannot drag the average down and lift the near tissue back up (≈ 5 stops under the key).
+      darkFloorLog2: -3,
+      // T900b: exposed luminance cap for the brightest 1/size² cell (the near tissue; glints average out in a cell):
+      // the scope-view falloff darkens the metered centre, and without this the near field was lifted toward white.
+      peak: 0.9,
+      max: 2.5, // T900 4 → 2.5: a view of mostly far cavity stays dark instead of being lifted back up
+      adaptMs: 600, // easing time constant (T900 400 → 600: calmer as the scope moves between near and far)
+      // T900: Gaussian meter weight around the image centre (sigma, fraction of the frame): exposure follows the near
+      // working area, so the dark far cavity at the rim isn't lifted back up (was a flat average).
+      centreSigma: 0.22,
     },
   },
   // Reflection environment (T806, src/scene/lights.ts): a warm cavity built once at load via PMREM instead of the
@@ -357,6 +450,17 @@ export const config = {
     rightLobeBreathAmp: 0.08, // ventilated right lobe collapse offset at end-expiration
     rightLobeBreathMaxDeflate: 0.2, // offset fades to 0 as deflate → this value; collapsed lobes don't breathe
     morphEpsilon: 1e-4, // influence written only when |new − old| exceeds this
+    // T1005 (HILUM_SLICE_B §B5) SVC filling on mediastinal_surface `svc_fill`: 0 collapsed, 1 full. Two-peak
+    // venous curve (a wave, x descent, v wave, y descent) as wrapped Gaussians on heartPhase (0 = R wave).
+    // PLACEHOLDER values, surgeon to set.
+    svcFill: {
+      aLeadPhase: 0.25, // a-wave peak leads the ventricular (heartbeat) peak by this share of the cycle
+      vAfterAPhase: 0.45, // v-wave peak this share of the cycle after the a wave
+      aAmp: 1, // a-wave height (0..1)
+      vAmp: 0.7, // v-wave height (0..1)
+      width: 0.07, // Gaussian sigma of each wave, share of the cycle
+      restValue: 0.3, // held while the heartbeat is off
+    },
     // Physiology lab panel inputs.
     limits: {
       hr: { min: 40, max: 180 }, // bpm
@@ -403,11 +507,11 @@ export const config = {
      *  (≈84°/77°), which is what forces the video's retraction swap. Pending clinician review. */
     maxApproachDeg: 45,
     /** VIDEO_STEP_MAP (b): access incision carries up to 3 instruments, 1 cm ports one. */
-    capacity: { port_camera_8ICS: 1, port_utility_5ICS: 3, port_retraction_8ICS: 1 } as Readonly<
+    capacity: { port_inferior_8ICS: 1, port_anterior_5ICS: 3, port_anterosuperior_3ICS: 1 } as Readonly<
       Record<string, number>
     >,
     defaultCapacity: 1,
-    toolDefault: 'port_utility_5ICS', // a newly selected tool waits here (access incision) until it snaps
+    toolDefault: 'port_anterior_5ICS', // a newly selected tool waits here (access incision) until it snaps
   },
   // Effect pools (src/scene/effects.ts). Pool capacity = round(preset.particleCap × capScale), at least 1.
   effects: {
@@ -494,8 +598,8 @@ export const config = {
   // Encircle + staple-divide logic (src/sim/actions/staple.ts).
   staple: {
     /** Fire sequence (ms): jaws close across the target → fire (staples + knife) → jaws open. */
-    closeMs: 400,
-    fireMs: 900,
+    closeMs: 400, // T923: jaws close ≈ 0.4 s. Placeholder, surgeon to set.
+    fireMs: 1500, // T923: compression pause, then the firing knob travels the cartridge ≈ 1.2 s. Placeholder, surgeon to set.
     openMs: 400,
     /** Tissue each cartridge (stapler sub-option, SUB_IDS order) is loaded for. Pending clinician review. */
     cartridgeTissue: {
@@ -518,15 +622,21 @@ export const config = {
     perRow: 8, // pitch = line width / perRow
     rowGap: 0.0009, // row spacing along the stump axis, first row this far beyond the cut (m)
     lineWidth: 0.012, // default staple-line width without a measured diameter (m)
-    crown: 0.0028, // staple crown length along the line (m)
-    wire: 0.0003, // wire thickness (m); T890 (critic r2 C3): 0.5 mm read as chunky chips close up
+    crown: 0.0022, // staple crown length along the line (m); T1009: ≈ 3 mm; T1016 (B6 critic: long sparse dashes) 2.2 mm
+    wire: 0.0002, // wire thickness (m); T890 (critic r2 C3): 0.5 mm read as chunky chips; T1009: 0.3 → 0.2 mm (true)
+    // T1009: staple pitch along a row = crown × pitchK (a little gap between crowns, the odd rows staggered half a
+    // pitch), so a narrow line gets fewer staples instead of overlapping crowns that merged into pale bars (≤ perRow).
+    pitchK: 1.15, // T1016: 1.2 → 1.15 (denser rows)
     maxLines: 12, // caps alive (vein, bronchus, artery, fissure fires + branches)
     maxClips: 8,
     cutGap: 0.0015, // gap between the cut plane and the kept tissue (m)
     // titanium (sRGB hex). T884 (critic S3): metalness 1 + the warm cavity env read as maroon dashes → the instruments'
     // neutral env (staples.ts / stumps.ts set it) + a little diffuse so the headlight lifts them silver.
     // T890 (C3): envMapIntensity 2 + the bright env cap blew the rows out to white bars → greyer, env 1.
-    look: { color: '#aeb2b8', roughness: 0.35, metalness: 0.85, envMapIntensity: 1 },
+    // T1009 (slice A critic: staples read as white chips): dark steel, low albedo; rougher so the co-located headlight's
+    // peak (∝ 1/roughness⁴) spreads instead of glinting white on every crown; less env lift.
+    // T1016 (B6 critic: rows read as pale decals on the tissue): darker graphite steel, less env lift.
+    look: { color: '#3a3c40', roughness: 0.55, metalness: 0.8, envMapIntensity: 0.35 },
   },
   // Finish phase (src/sim/actions/finish.ts, PA14–PA32).
   finish: {
@@ -537,8 +647,8 @@ export const config = {
     fissureFiresRequired: FISSURE_SEGMENTS, // T851: one fire per fissure-guide segment (fissureGuide.config.ts)
     minFissureRetract: 0.9, // retract_fissure needed to fire on / flip the lobe
     irrigationLevel: 1, // fluid level (0–1) after irrigation
-    accessPort: 'port_utility_5ICS', // bag + LN removal (access incision)
-    chestTubePort: 'port_camera_8ICS',
+    accessPort: 'port_anterior_5ICS', // bag + LN removal (access incision)
+    chestTubePort: 'port_inferior_8ICS',
     requiredNodes: structuresWhere((s) => s.clearStep !== undefined),
     optionalNodes: ['LN_4R', 'LN_7'], // end of case, after extraction
     lobe: structuresWhere((s) => s.removedAfterStep !== undefined)[0] ?? '',
@@ -705,3 +815,11 @@ export const config = {
     maxLogEvents: 1000,
   },
 } as const;
+
+// T924: ?tune panel (src/core/tuning.ts). staple.ts reads these per action (live). T923 vein-stapling values: register
+// their own group the same way (docs/WIRING.md "T924").
+registerTunable('stapling', config.staple, [
+  { key: 'closeMs', min: 100, max: 2000, step: 50, unit: 'ms' },
+  { key: 'fireMs', min: 300, max: 4000, step: 50, unit: 'ms' },
+  { key: 'openMs', min: 100, max: 2000, step: 50, unit: 'ms' },
+]);

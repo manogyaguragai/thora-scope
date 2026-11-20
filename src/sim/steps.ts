@@ -7,6 +7,7 @@
 import procedure from '../content/procedure_steps.json' with { type: 'json' };
 import { hiddenAtStep } from '../content/anatomy';
 import { config } from '../core/config';
+import { dissectionConfig } from './dissection.config';
 import { getMode } from './modes';
 import { TWEEN_KEYS, tweenTo } from './state';
 import type { AppState, TweenKey } from './state';
@@ -34,6 +35,7 @@ const SCOPE_STEP_HIDDEN = config.scope.stepHidden;
 const GUIDED_HIDDEN: readonly string[] = config.scope.guidedHidden;
 const GUIDED_STEP_HIDDEN = config.scope.guidedStepHidden;
 const NONE: readonly string[] = [];
+const GUIDED_SHOWN = dissectionConfig.guidedShownThrough;
 
 /** The subset of Object3D used here (unit tests pass plain objects). */
 export interface Toggleable {
@@ -76,7 +78,8 @@ export function createStepVisibility(lookup: (name: string) => Toggleable | unde
 /** Is node `name` hidden by the current step / scope sets? (Layer-panel toggles AND with this.) */
 export function stepHidden(vis: StepVisibility, s: AppState, name: string): boolean {
   const hidden = s.step ? getStep(s.step).hidden : DEFAULT_HIDDEN;
-  if (hidden.includes(name)) return true;
+  // T1002: Guided keeps a layer dissected over several steps shown through its last one (dissection.config.ts).
+  if (hidden.includes(name) && !(getMode() === 'guided' && s.step <= (GUIDED_SHOWN[name] ?? 0))) return true;
   if (!vis.scope) return false;
   if (SCOPE_HIDDEN.includes(name) || (SCOPE_STEP_HIDDEN[s.step] ?? NONE).includes(name)) return true;
   // T886: Guided walkthrough only (Practice / Explore keep them); main.ts re-applies on every mode change.

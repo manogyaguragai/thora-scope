@@ -4,15 +4,10 @@ import { defineConfig, devices } from '@playwright/test';
 const port = Number(process.env.E2E_PORT ?? 4173);
 const baseURL = `http://localhost:${port}`;
 /** Default test viewport: small, so SwiftShader frames stay cheap. Full-look screenshot specs override it. */
-// Real GPU via ANGLE/Vulkan (~10x faster than SwiftShader); E2E_SWIFTSHADER=1 forces software GL.
+// Real GPU via ANGLE/OpenGL (Chromium 1248+ has no WebGL2 on ANGLE/Vulkan here) (~10x faster than SwiftShader); E2E_SWIFTSHADER=1 forces software GL.
 const GL_ARGS = process.env.E2E_SWIFTSHADER
   ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']
-  : [
-      '--use-angle=vulkan',
-      '--enable-features=Vulkan',
-      '--enable-unsafe-swiftshader',
-      '--ignore-gpu-blocklist',
-    ];
+  : ['--use-angle=gl', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
 const SMALL_VIEWPORT = { width: 640, height: 400 };
 
 export default defineConfig({

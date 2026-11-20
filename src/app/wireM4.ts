@@ -8,8 +8,8 @@
 import { Line3, Matrix3, Matrix4, Object3D, Quaternion, Vector3 } from 'three';
 import type { IUniform, Mesh, Scene, WebGLRenderer } from 'three';
 import { config } from '../core/config';
-import { CONTEXT_KEYS, keybindings as K, matchesKey } from '../core/keybindings';
-import type { QualityPreset } from '../core/quality';
+import { CONTEXT_KEYS, keybindings as K, matchesKey, STAPLER_WHEEL } from '../core/keybindings';
+import type { QualityName, QualityPreset } from '../core/quality';
 import { labelFor } from '../content/labels';
 import { ANATOMY } from '../content/anatomy';
 import { SUB_IDS, TARGET_BY_ID, TARGETS, divisionGroup, lobeOf } from '../content/targets';
@@ -17,9 +17,10 @@ import { cauteryConfig as CAUTERY } from '../scene/cautery.config';
 import { createEffects, CutPool } from '../scene/effects';
 import type { FissureGuide, Segment } from '../scene/fissureGuide';
 import { buildHands } from '../scene/hands';
-import { buildInstruments, TOOL_IDS } from '../scene/instruments';
+import { buildInstruments, clampHeadPose, staplerJawDir, TOOL_IDS } from '../scene/instruments';
 import { buildRetrievalBag } from '../scene/retrievalBag';
-import type { ToolId } from '../scene/instruments';
+import { writeContactCapsules } from '../scene/contactShadow';
+import type { HeadPose, InstrumentSet, ToolId } from '../scene/instruments';
 import { instrumentAnim, instrumentGeom, instrumentLook } from '../scene/instruments.config';
 import { registerWarmupHook, withAllVisible } from '../scene/loadingStages';
 import { getDivisionPlanes, graspUniforms, openedLayers, pushUniforms } from '../scene/materials';
@@ -32,16 +33,30 @@ import { Dissect } from '../sim/actions/dissect';
 import * as F from '../sim/actions/finish';
 import { irrigateField, mountIrrigateButton } from '../sim/actions/irrigation';
 import { RETRACT_KEYS, Retract } from '../sim/actions/retract';
-import { ClipFire, closedJawFor, Encircle, jawPose, needsEncircle, StapleFire } from '../sim/actions/staple';
+import {
+  ClipFire,
+  closedJawFor,
+  Encircle,
+  freeWindowOk,
+  jawPose,
+  needsEncircle,
+  StapleFire,
+} from '../sim/actions/staple';
+import { dissectionConfig } from '../sim/dissection.config';
+import { STRAIN_HINT } from '../content/practiceText';
+import { mountStrainWarning } from '../ui/strainWarning';
+import { Dissection } from './dissection';
 import type { JawTool } from '../sim/actions/staple';
 import { getStumps, setStumpHeartbeat } from '../scene/stumps';
 import { parkDivisionPlanes } from '../scene/staples';
 import { STUMPS } from '../scene/stumps.config';
+import type { VeinChain } from '../scene/veinChain';
+import { veinChainConfig } from '../scene/veinChain.config';
 import { SLOTS } from '../sim/hotbar';
 import { InstrumentController } from '../sim/instrumentControl';
 import { getMode, onModeChange } from '../sim/modes';
 import { interactionConfig as I, invKind } from '../sim/interaction.config';
-import { PortOccupancy } from '../sim/portOccupancy';
+import { PortOccupancy, seatedJaw, segmentSeatAxis } from '../sim/portOccupancy';
 import { loadPracticeActions } from '../sim/practiceActions';
 import { contactOf, TipCollision } from '../sim/tipCollision';
 import type { Hold } from '../sim/portOccupancy';
@@ -69,6 +84,8 @@ export interface M4Context extends M3Context {
   fog: IUniform<number>;
   /** T860 post-FX grade gain (uGain): the walkthrough's reduced-motion dip-to-black cuts. */
   gain?: IUniform<Vector3>;
+  /** T1007: the parsed instruments glb scene (modelled grasper, peanut, stapler). */
+  instrumentsGlb: Object3D;
 }
 
 export interface M4 {
@@ -89,8 +106,10 @@ export interface M4 {
   readonly lastToast: string;
   /** Practice gate (T505: PracticeEngine.attempt → accepted?). null = explore/free: actions just apply. */
   gate: ((a: PracticeAttempt) => boolean) | null;
-  /** Same as a left-click on node `name` at world `point` with the current tool; 'ok' or the toast reason. */
-  snapTo: (name: string, point: Vector3) => string;
+  /** Same as a left-click on node `name` at world `point` with the current tool; 'ok' or the toast reason. T971: a
+   *  stapler auto-articulates its head for the approach check (walkthrough / scripts) unless `manual` (then the
+   *  user's wheel head pose counts, as on a real click). */
+  snapTo: (name: string, point: Vector3, manual?: boolean) => string;
   /** Same as left button down/up on the placed target; 'ok' or the toast reason. */
   press: (down: boolean) => string;
   /** Same as P with a tool selected: next port with room. */
@@ -133,6 +152,8 @@ export interface M4 {
   afterRender: () => void;
   /** Effect pools (T505: complication blood decals + ooze). */
   fx: ReturnType<typeof createEffects>;
+  /** T930 the procedural instruments (tests / frames: window.__sim.m4.inst.setPeanutStain). */
+  inst: InstrumentSet;
   /** T842 persistent cautery dissection openings (per-vertex opened attribute on each dissectable layer). */
   cuts: CutPool;
   /** T842 irrigation saline (level, surface, leak bubbles via water.setLeak(point)). */
@@ -149,6 +170,12 @@ export interface M4 {
   readonly contactPoint: Vector3;
   /** T822 (wireM5): an active bleed near this point → the cautery may be placed there to coagulate. */
   bleedNear: ((p: Vector3) => boolean) | null;
+  /** T923 chain-rendered veins (set by main.ts after the load): a vein division is a chain split, the jaws collide. */
+  veinChain: VeinChain | null;
+  /** T1000 (§B4) dissection: masks + vein freedom + reflection limit (window.__sim.m4.dissection: e2e / frames). */
+  readonly dissection: Dissection;
+  /** T923 (wireM5, practice): a stretched vein passed its limit at `p` → the existing bleed + complication. */
+  onOverstretch: ((name: string, p: Vector3) => void) | null;
   /** Show the action toast (T505: practice feedback); returns `msg`. */
   toast: (msg: string) => string;
   /** T860 walkthrough engine hooks (src/app/walkthrough): instant case reset + end-state pieces for seek, and the
@@ -188,7 +215,7 @@ const REASONS: Readonly<Record<string, string>> = {
   'no-target': 'Nothing to do there with this instrument',
   'no-port': 'No port for this instrument',
   'wrong-tool': 'Wrong instrument or sub-option for this structure',
-  'poor-angle': 'Poor stapler angle from this port: try another port (P)',
+  'poor-angle': 'Poor stapler angle: articulate the head (Shift / Alt + wheel) or try another port (P)',
   'retraction-in-port': 'This port holds the retraction: transfer it via another port (G), then retry',
   'port-full': 'This port is occupied: move the scope (port chips, Shift+P) or use another port (P)',
   'not-collapsed': 'Collapse the lung first (one-lung ventilation)',
@@ -203,6 +230,8 @@ const REASONS: Readonly<Record<string, string>> = {
 const Z = new Vector3(0, 0, 1);
 const tA = new Vector3();
 const tB = new Vector3();
+const tC = new Vector3(); // T923b staple-line point on the chain
+const tD = new Vector3(); // T923b chain axis toward the heart
 const tQ = new Quaternion();
 const tN = new Vector3();
 const tT = new Vector3();
@@ -218,6 +247,17 @@ const lD = new Vector3();
 const FOLLOW_MS = 1000 / I.follow.hz;
 const FULL = 'All ports are full: withdraw an instrument first (Esc, Shift+G or ⏏ on a port chip)';
 const NONE: Mesh[] = [];
+// T971 stapler head: the user's wheel pose, the pose an engagement eases from, approach-check temps.
+const SG = instrumentGeom.stapler;
+const hp: HeadPose = { tilt: SG.articulation, angulate: 0, roll: 0 };
+const hpFrom: HeadPose = { tilt: 0, angulate: 0, roll: 0 };
+const jawChk = new Vector3();
+const sC = new Vector3(); // T987b prospective seat (placement check)
+const sA = new Vector3();
+const sJ = new Vector3();
+const jP = new Vector3();
+const jA = new Vector3();
+const jQ = new Quaternion();
 const PARKED = '@parked:'; // T850 hold target of an instrument parked off any structure (+ a sequence number)
 const INSERT_KEYS = [K.insertVia1, K.insertVia2, K.insertVia3] as const;
 /** 'LN_11R' → '11R'. */
@@ -257,7 +297,7 @@ export function wireM4(ctx: M4Context): M4 {
   const toolName = (id: string | null): string => SLOTS.find((s) => s.id === id)?.name ?? 'Hands';
 
   // Built once, in the scene before compile / warm-up.
-  const inst = buildInstruments();
+  const inst = buildInstruments(ctx.instrumentsGlb);
   const fx = createEffects(preset);
   fx.surface = (p, d) => m3.picker.nearest(p, d); // T861: the node-bed rivulet runs down the visible surface
   // T872 retrieval bag (walkthrough step 8: window.__sim.m4.fx.bag.play(lobe, port, t)), on the instruments' programs.
@@ -299,15 +339,33 @@ export function wireM4(ctx: M4Context): M4 {
     centre: new Vector3(),
     axis: new Vector3(),
     radius: 0,
+    seg: false, // T987b: seated on a fissure-guide segment (judged against `normal`, its fissure normal)
+    normal: new Vector3(),
   };
+  /** T987b: the live axis the last staplerCheck judged against (null = targets.ts), for the practice gate. */
+  let chkAxis: Vector3 | null = null;
   const jawDir = new Vector3();
+  let engMs = 0; // T971: time since the stapler engaged (its head eases from hpFrom to the seated pose)
   const clipFire = new ClipFire();
   const clipsOn = new Map<string, number>();
   let lineOn = false;
+  /** T923: the chain vein whose staple line rides its stapled ends ('' = none). */
+  let chainLine = '';
+  let chainLineR = 0; // T923c: radius of the vein the held line sits on
+  const cutOff = new Float64Array(6);
   let clipLoaded = true;
   let divideIn = 0;
   const finish = F.createFinishState();
   const retract = new Retract(state, graspUniforms);
+  // T1000 (§B4): masks built here, before any reflection (the fill→sheet pairing uses this pose); the paint program
+  // compiles in the warm-up; VeinFreedom sizes itself when main.ts hands over the vein chains (m4.veinChain).
+  const tierName = (Object.keys(config.quality.presets) as QualityName[]).find(
+    (k) => config.quality.presets[k] === preset,
+  );
+  const dissection = new Dissection(model, tierName ?? (window.__perf?.preset as QualityName) ?? 'low');
+  registerWarmupHook((r) => dissection.warm(r));
+  const strain = mountStrainWarning(document.body);
+  let veinChainRef: VeinChain | null = null;
 
   // Node → meshes, filled at load for every target so per-frame fades never allocate.
   const meshCache = new Map<string, Mesh[]>();
@@ -411,8 +469,11 @@ export function wireM4(ctx: M4Context): M4 {
           const p = pending.find((s) => s.at < 0);
           if (p) Object.assign(p, { at: performance.now() + q.delayMs, key: q.key, to: q.to, ms: q.ms });
         }
-      } else if (q.kind === 'hide') setShown(q.node, false);
-      else if (q.kind === 'specimen') toast(`${labelFor(q.node).name}: to the specimen tray`);
+      } else if (q.kind === 'hide') {
+        setShown(q.node, false);
+        // T923: the lobe out: a chain-divided vein's lobe stump and its branches leave with it.
+        if (q.node === FIN.lobe) for (const n of m4.veinChain?.specimenOut() ?? []) setShown(n, false);
+      } else if (q.kind === 'specimen') toast(`${labelFor(q.node).name}: to the specimen tray`);
       else if (q.kind === 'flag') m4.flags.add(q.flag);
       else if (q.kind === 'rmlDivided') state.rmlDivided = true;
       else if (q.kind === 'fluid') water.fill(q.level);
@@ -431,7 +492,18 @@ export function wireM4(ctx: M4Context): M4 {
     tool: PracticeTool,
     target: string | null,
     port: string | null,
-  ): boolean => !m4.gate || m4.gate({ tool, subOption: sub, target, port, kind, point });
+  ): boolean =>
+    !m4.gate ||
+    m4.gate({
+      tool,
+      subOption: sub,
+      target,
+      port,
+      kind,
+      point,
+      jawDir: tool === 'stapler' && target ? fireJaw(target, port) : undefined,
+      axis: tool === 'stapler' && target ? (chkAxis ?? undefined) : undefined,
+    });
 
   const refreshPorts = (): void => {
     m3.syncScope();
@@ -475,7 +547,9 @@ export function wireM4(ctx: M4Context): M4 {
   }
   // T808: why the scope may not enter a port (toast text), '' = it may.
   m3.portHooks.refusal = (id) =>
-    occupancy.hasRoom(id)
+    // T912b: read the scope's live port (the per-frame sync lags a scope move made between frames: two quick
+    // Shift+P presses saw the old port as still holding the scope and skipped it).
+    ((occupancy.scopePort = m3.scope.port.id), occupancy.hasRoom(id))
       ? ''
       : occupancy.heldIn(id) > 0
         ? `${portLabel(id)} holds an instrument: withdraw it (⏏ on its chip, Shift+G) or transfer it first`
@@ -555,6 +629,11 @@ export function wireM4(ctx: M4Context): M4 {
     };
   };
   const userHeld = Array.from({ length: I.maxLeft }, () => newHeld(TOOL_IDS));
+  // T940 contact shadow sources, built once: the hand's tools first, then every left-in-port clone.
+  const contactSrc = [
+    ...TOOL_IDS.map((tool) => ({ obj: inst.tools[tool], tool })),
+    ...userHeld.flatMap((h) => TOOL_IDS.map((tool) => ({ obj: h.clones[tool] as Object3D, tool }))),
+  ];
 
   // ── T847b lens exclusion: the scope's depth limit also keeps the lens I.lens.clearM off every instrument ──
   const heads = new Map<Object3D, Object3D>(); // stapler → its articulated head (knuckle + jaw direction)
@@ -648,6 +727,7 @@ export function wireM4(ctx: M4Context): M4 {
     freeHand();
     m4.target = null;
     inst.show(m4.tool, m3.hotbar.subOption());
+    if (m4.tool === 'peanut') inst.peanutInserted(); // T930: a fresh peanut each time it goes in
     control.park(port);
     anchorM = 0;
     occupancy.insert(m4.tool as ToolId, port.id, sub);
@@ -669,6 +749,7 @@ export function wireM4(ctx: M4Context): M4 {
       return refreshPorts();
     }
     leaveActive(); // T840: a placed instrument stays in its port
+    restHead();
     stayPut = false;
     sub = nsub;
     m4.tool = next;
@@ -742,7 +823,7 @@ export function wireM4(ctx: M4Context): M4 {
   }
 
   // ── Snap (left-click a structure); `instant` = the click of a cursor-driven tip already there ──
-  function snapTo(name: string, pick: Vector3, instant = false): string {
+  function snapTo(name: string, pick: Vector3, instant = false, auto = false): string {
     const tool = m4.tool;
     if (!tool) return 'hands';
     const tid = name;
@@ -761,7 +842,11 @@ export function wireM4(ctx: M4Context): M4 {
       if (!port) return toast(FULL);
       park(port);
     }
-    let c: string = coag ? 'ok' : occupancy.canFire(tool, tid, port.id, sub, at);
+    let c: string = coag
+      ? 'ok'
+      : tool === 'stapler'
+        ? staplerCheck(tid, at, port.id, seg, true, !auto)
+        : occupancy.canFire(tool, tid, port.id, sub, at);
     if (c === 'wrong-tool' && tool === 'stapler') c = 'wrong-cartridge';
     if (c !== 'ok') return toast(REASONS[c] ?? c);
     abort();
@@ -871,8 +956,18 @@ export function wireM4(ctx: M4Context): M4 {
       fire.fire();
       return 'ok';
     }
-    const c = occupancy.canFire('stapler', tid, port ?? '', sub, point);
+    const c = staplerCheck(tid, point, port, null, false, false);
     if (c !== 'ok') return toast(REASONS[c] ?? c);
+    // T1000/T1001 (§B4): round a middle lobe vein only through a free window (practice; guided once T1002 strokes).
+    const md = getMode();
+    if (
+      (md === 'practice' || (md === 'guided' && !dissectionConfig.guidedEngineBypass)) &&
+      freeWindowOk(tid, dissection.freedom) === 'no-free-window'
+    ) {
+      disengage();
+      strain.show('noFreeWindow');
+      return md === 'guided' ? toast(STRAIN_HINT.noFreeWindow) : 'no-free-window';
+    }
     const bronchus = tid === BRONCHUS;
     if (!allowed(bronchus ? 'close' : 'fire', 'stapler', tid, port)) return 'gated';
     if (sub === 'vascular-leader') enc.pass(tid, 'stapler', sub);
@@ -885,6 +980,7 @@ export function wireM4(ctx: M4Context): M4 {
       disengage();
       return toast(REASONS[s] ?? s);
     }
+    if (strain.kind === 'noFreeWindow') strain.hide();
     if (across) {
       const n = fire.result.normal; // toward the proximal stump
       n.x = eng.axis.x;
@@ -930,8 +1026,14 @@ export function wireM4(ctx: M4Context): M4 {
     const r = fire.result;
     // T841: a split segment divides into its two stumps (proximal on the tree, distal cap on the specimen side, which
     // keeps its branches with the lobe); the stumps carry the staples from now on.
-    const split = r.target !== FIN.lobe && getStumps()?.divide(r.target, 'staple') === true;
-    if (r.target !== FIN.lobe) {
+    // T923: a chain vein parts at the cut (chain split, sealed ends follow their pins); no clipping planes, no pieces.
+    tA.set(0, 1, 0).applyQuaternion(inst.tools.stapler.quaternion); // jaw closing direction
+    const chainCut = r.target !== FIN.lobe && m4.veinChain?.divide(r.target, tB.copy(r.point), tA) === true;
+    const split = r.target !== FIN.lobe && !chainCut && getStumps()?.divide(r.target, 'staple') === true;
+    if (chainCut) {
+      const tissue = ANATOMY.structures[r.target]?.tissue;
+      if (tissue === 'vein') F.noteDivided(finish, tissue);
+    } else if (r.target !== FIN.lobe) {
       // Fissure fires cap only: clipping the lobe mesh would cut the lobe itself away.
       if (r.hide || split) setShown(r.target, false);
       else
@@ -950,10 +1052,22 @@ export function wireM4(ctx: M4Context): M4 {
       if (!lineOn) beginLine();
       if (split) staples.clearLine();
       else staples.reveal(1);
+      if (chainCut) {
+        // its rows ride the two stapled ends from now on, legs through both faces of the sealed end
+        staples.holdLine(
+          Math.max(
+            1,
+            (2 * chainLineR * veinChainConfig.seal.fill + veinChainConfig.seal.legClearM) /
+              STAPLES_CONFIG.wire,
+          ),
+        );
+        chainLine = r.target;
+      }
     }
     lineOn = false;
     eng.done = true; // the jaws open off the stumps, then let go
     m4.flags.add(`divided:${r.target}`);
+    if (r.target === dissectionConfig.dividedVein) dissection.setDivided(); // T1000 / Q20
     // T840: instruments left on what was just divided come out (a clamp on it opens).
     if (r.target === FIN.lobe) return;
     const gone = divisionGroup(r.target);
@@ -973,19 +1087,16 @@ export function wireM4(ctx: M4Context): M4 {
   /** Engage `tool`'s jaws on `tid`: at its planned cut (stump split, live) or the local axis at the contact point;
    *  `offsetM` slides along the axis (+ = proximal). Action time. */
   function engage(tool: JawTool, tid: string, offsetM = 0): void {
-    const r = getStumps()?.cutAt(tid, eng.centre, eng.axis) ?? 0;
+    const r = seatFrame(tid, point, eng.centre, eng.axis);
     eng.split = r > 0;
     eng.radius = r > 0 ? r : ENG.fallbackRadiusM;
-    const mesh = meshesOf(tid)[0];
-    if (!eng.split && !(mesh && localAxis(mesh, point, STUMPS.pcaRadiusM, eng.centre, eng.axis))) {
-      eng.centre.copy(point);
-      eng.axis.set(...(TARGET_BY_ID.get(tid)?.axis ?? [0, 1, 0])).normalize();
-    }
+    eng.seg = false;
     eng.centre.addScaledVector(eng.axis, offsetM);
     eng.offset = offsetM;
     eng.done = false;
     eng.tool = tool;
     eng.target = tid;
+    seatHead(tool);
   }
   /** Snap: a stapler / clip applier on a vessel or bronchus seats open around it, the stapler on a fissure-guide
    *  segment lies along it; anything else frees the jaws. */
@@ -993,15 +1104,16 @@ export function wireM4(ctx: M4Context): M4 {
     if (seg && control.port) {
       // jawPose lays the jaws along the shaft projected ⟂ eng.axis: the shaft's component ⟂ the segment keeps them
       // along it (as far as the articulation allows).
-      eng.axis.subVectors(seg.mid, control.port.pleura).normalize();
-      eng.axis.addScaledVector(seg.dir, -eng.axis.dot(seg.dir)).normalize();
+      segmentSeatAxis(control.port.pleura, seg.mid, seg.dir, eng.axis);
       eng.centre.copy(seg.mid);
+      eng.seg = segNormal(tid, seg, eng.normal);
       eng.split = false;
       eng.radius = ENG.fallbackRadiusM;
       eng.offset = 0;
       eng.done = false;
       eng.tool = 'stapler';
       eng.target = tid;
+      seatHead('stapler');
     } else if ((tool === 'stapler' || tool === 'clip') && needsEncircle(tid))
       engage(tool, tid, tool === 'clip' ? clipOffset(tid) : 0);
     else disengage();
@@ -1011,8 +1123,112 @@ export function wireM4(ctx: M4Context): M4 {
     getStumps()?.split(tid) ? (((clipsOn.get(tid) ?? 0) % 2 ? -1 : 1) * ENG.clipGapM) / 2 : 0;
   function disengage(): void {
     eng.tool = null;
+    eng.seg = false;
     eng.done = false;
-    inst.setArticulation(instrumentGeom.stapler.articulation);
+    inst.setHeadPose(hp.tilt, hp.angulate, hp.roll); // T971: back to the user's wheel pose
+  }
+  /** T971: a stapler engagement starts its head ease from the pose shown now. */
+  function seatHead(tool: JawTool): void {
+    if (tool !== 'stapler') return;
+    const h = inst.headPose;
+    hpFrom.tilt = h.tilt;
+    hpFrom.angulate = h.angulate;
+    hpFrom.roll = h.roll;
+    engMs = 0;
+  }
+  /** T971: tool change / withdrawal: the stapler head back to its rest pose (config). */
+  function restHead(): void {
+    hp.tilt = SG.articulation;
+    hp.angulate = 0;
+    hp.roll = 0;
+    if (eng.tool !== 'stapler') inst.setHeadPose(hp.tilt, hp.angulate, hp.roll);
+  }
+  /** T841 seat frame on `tid` at `at`, as engage() makes it: the stump-plan cut (returns its radius), else the local
+   *  axis of the mesh there, else targets.ts's axis through `at` (returns 0). Into outC / outA. */
+  function seatFrame(tid: string, at: Vector3, outC: Vector3, outA: Vector3): number {
+    const r = getStumps()?.cutAt(tid, outC, outA) ?? 0;
+    if (r > 0) return r;
+    const mesh = meshesOf(tid)[0];
+    if (!(mesh && localAxis(mesh, at, STUMPS.pcaRadiusM, outC, outA))) {
+      outC.copy(at);
+      outA.set(...(TARGET_BY_ID.get(tid)?.axis ?? [0, 1, 0])).normalize();
+    }
+    return 0;
+  }
+  /** T987b: the live axis a stapler on fissure segment `seg` is judged against: its fissure normal (guide), else the
+   *  lobe's targets.ts axis. Into `out`; false if neither exists. */
+  function segNormal(tid: string, seg: Segment, out: Vector3): boolean {
+    const n = m4.fissure?.normalOf(seg);
+    const ax = TARGET_BY_ID.get(tid)?.axis;
+    if (n) out.copy(n);
+    else if (ax) out.set(ax[0], ax[1], ax[2]);
+    else return false;
+    return true;
+  }
+  /** T971: the jaws of the user's wheel head pose (hp) at the candidate pose: the stapler's current orientation turned
+   *  (shortest arc, keeps its roll) onto the shaft line `pl` → `at`. Into jawChk. */
+  function wheelJaw(at: Vector3, pl: Vector3): Vector3 {
+    const q = inst.tools.stapler.quaternion;
+    jP.subVectors(at, pl).normalize();
+    jQ.setFromUnitVectors(jA.set(0, 0, 1).applyQuaternion(q), jP).multiply(q);
+    return staplerJawDir(hp.tilt, hp.angulate, hp.roll, jawChk).applyQuaternion(jQ);
+  }
+  /** T987b: the ONE stapler approach verdict, at placement and at fire. The jaws judged are those the user fires
+   *  with: seated (seat(): vessel / bronchus across the live cut, fissure segment along it) and articulated by jawPose
+   *  within the bend cone, against the live target axis (the cut / local vessel axis, the segment's fissure normal).
+   *  `prospective` (placement) = the seat seat() is about to make on `at` (+ `seg`); else the seat made (eng). Not
+   *  seated (no engagement on `tid`): the wheel head pose against targets.ts's axis, both times. `wheel` (a manual
+   *  click, T971) also requires the user's wheel pose to pass, so an accepted placement is one that fires. Leaves the
+   *  judged jaws in jawChk and the axis in chkAxis. Event time, allocation-free. */
+  function staplerCheck(
+    tid: string,
+    at: Vector3,
+    portId: string | null,
+    seg: Segment | null,
+    prospective: boolean,
+    wheel: boolean,
+  ): string {
+    let pl: Vector3 | null = null;
+    for (const p of ports) if (p.id === portId) pl = p.pleura;
+    chkAxis = null;
+    let seated = false;
+    if (pl && prospective && seg) {
+      segmentSeatAxis(pl, seg.mid, seg.dir, sA);
+      chkAxis = segNormal(tid, seg, sC) ? sC : null;
+      seatedJaw(pl, seg.mid, sA, ENG.fallbackRadiusM, jawChk, chkAxis ?? sA);
+      seated = true;
+    } else if (pl && prospective && needsEncircle(tid)) {
+      const r = seatFrame(tid, at, sC, sA);
+      seatedJaw(pl, sC, sA, r > 0 ? r : ENG.fallbackRadiusM, jawChk);
+      chkAxis = sA;
+      seated = true;
+    } else if (pl && !prospective && eng.tool === 'stapler' && eng.target === tid) {
+      chkAxis = eng.seg ? eng.normal : eng.axis;
+      seatedJaw(pl, eng.centre, eng.axis, eng.radius, jawChk, chkAxis);
+      seated = true;
+    }
+    if (!seated && pl) wheelJaw(at, pl);
+    const pid = portId ?? '';
+    let c: string = occupancy.canFire(
+      'stapler',
+      tid,
+      pid,
+      sub,
+      at,
+      pl ? jawChk : undefined,
+      chkAxis ?? undefined,
+    );
+    if (c === 'ok' && seated && wheel && pl) {
+      sJ.copy(jawChk);
+      c = occupancy.canFire('stapler', tid, pid, sub, at, wheelJaw(at, pl), chkAxis ?? undefined);
+      jawChk.copy(sJ);
+    }
+    return c;
+  }
+  /** T987b: the practice gate's stapler jaws: the fire-time jaws staplerCheck judges (its axis in chkAxis). */
+  function fireJaw(tid: string, port: string | null): Vector3 {
+    staplerCheck(tid, point, port, null, false, false);
+    return jawChk;
   }
   /** T853: a fissure fire's staple line is the guide's (its segment), not M4's. */
   const guideLine = (target: string): boolean => target === FIN.lobe && m4.fissure !== null;
@@ -1020,6 +1236,19 @@ export function wireM4(ctx: M4Context): M4 {
   function beginLine(): void {
     const r = fire.result;
     if (eng.tool !== 'stapler') jawDir.set(0, 0, 1).applyQuaternion(inst.tools.stapler.quaternion);
+    // T923b: a chain vein's line sits on the chain where the jaws close (the cut the chain will part at), across the
+    // chain's own axis (rows toward the heart on the first side), not on the stump-plan cut.
+    const vr = m4.veinChain?.cutFrame(r.target, tB.copy(r.point), tC, tD) ?? 0;
+    chainLineR = vr;
+    if (vr > 0) {
+      // Rows run across the sealed end's flat width: ⟂ the chain axis and ⟂ the jaw closing direction (tool +Y).
+      tA.set(0, 1, 0).applyQuaternion(inst.tools.stapler.quaternion);
+      tB.crossVectors(tD, tA);
+      if (tB.lengthSq() < 1e-8) tB.copy(jawDir);
+      staples.beginLine(tC, tD, tB.normalize(), veinChainConfig.seal.lineWidthR * vr, 2);
+      lineOn = true;
+      return;
+    }
     staples.beginLine(
       r.point,
       r.normal,
@@ -1047,6 +1276,7 @@ export function wireM4(ctx: M4Context): M4 {
     const tissue = ANATOMY.structures[tid]?.tissue;
     if (tissue === 'vein' || tissue === 'artery') F.noteDivided(finish, tissue);
     m4.flags.add(`divided:${tid}`);
+    if (tid === dissectionConfig.dividedVein) dissection.setDivided(); // T1000 / Q20
     toast(`${labelFor(tid).name}: divided between the clips`);
   }
 
@@ -1083,6 +1313,7 @@ export function wireM4(ctx: M4Context): M4 {
   const contactPoint = new Vector3();
   function lift(): void {
     cuts.lift();
+    dissection.lift();
     fx.contact(null);
     m4.contact = false;
   }
@@ -1104,6 +1335,8 @@ export function wireM4(ctx: M4Context): M4 {
     contactName = hit.nodeName;
     contactPoint.copy(hit.point);
     if (!energised) {
+      // T1000 (§B4): the peanut paints the sheet / fat masks and passes round the vein segments it reaches.
+      dissection.sample(control.tipPos, hit.point);
       // T852 peanut: a blunt sweep opens a dissectable layer (wider, soft torn edge; no smoke, no char).
       if (DISSECTABLE.test(hit.nodeName)) cuts.touch(hit.nodeName, hit.point, dt, true);
       else {
@@ -1115,6 +1348,10 @@ export function wireM4(ctx: M4Context): M4 {
     tN.subVectors(camera.position, hit.point).normalize(); // mark faces the scope side of the surface
     if (hit.normal.dot(tN) < 0) hit.normal.negate();
     const open = DISSECTABLE.test(hit.nodeName);
+    // T1000 / Q18: outside Guided the cautery may open layers 1–2 too (same path; a vein touched keeps its thermal
+    // injury in wireM5).
+    if (getMode() !== 'guided' && dissectionConfig.layers.includes(hit.nodeName))
+      dissection.sample(control.tipPos, hit.point);
     if (open) cuts.touch(hit.nodeName, hit.point, dt);
     else cuts.lift();
     fx.contact(hit.point, hit.normal, !open);
@@ -1304,6 +1541,8 @@ export function wireM4(ctx: M4Context): M4 {
     control.withdraw();
     occupancy.withdraw();
     m4.target = null;
+    restHead();
+    disengage(); // T971: out of the chest the jaws leave the structure (the head shows its rest pose)
     refreshPorts();
     return 'ok';
   }
@@ -1555,6 +1794,7 @@ export function wireM4(ctx: M4Context): M4 {
     act.slot = -1;
     act.target = null;
     act.mesh = null;
+    restHead();
     disengage();
     divideIn = 0;
     clipsOn.clear();
@@ -1569,6 +1809,9 @@ export function wireM4(ctx: M4Context): M4 {
     overrides.clear();
     staples.reset();
     lineOn = false;
+    chainLine = '';
+    m4.veinChain?.reset();
+    dissection.reset(renderer); // T1000: fascia intact, veins covered, limit back to 0.30
     getStumps()?.reset();
     for (const t of TARGETS)
       for (const m of meshesOf(t.id)) {
@@ -1662,6 +1905,7 @@ export function wireM4(ctx: M4Context): M4 {
     irrigateBtn.setShown(irrigable());
     inst.setSoil('steel', (steelSoil = SOIL.steel.amount));
     inst.setSoil('gauze', (gauzeSoak = SOIL.gauze.amount));
+    inst.setPeanutStain(0); // T930
   };
   guided.on('stepchange', clearCautery);
   onModeChange((m) => {
@@ -1806,8 +2050,20 @@ export function wireM4(ctx: M4Context): M4 {
   canvas.addEventListener(
     'wheel',
     (e) => {
+      if (e.ctrlKey && m4.tool) e.preventDefault(); // T971: Ctrl+wheel is a head control, never a page zoom
       if (busy() || stayPut) return;
       e.preventDefault();
+      // T971: with the stapler in hand a modifier bends / rotates its head (Shift+wheel may arrive as deltaX).
+      const d = -(e.deltaY || e.deltaX);
+      const W = STAPLER_WHEEL;
+      if (m4.tool === 'stapler' && (e[W.tilt] || e[W.angulate] || e[W.roll])) {
+        if (e[W.tilt]) hp.tilt += d * SG.wheelTiltPerPx;
+        else if (e[W.angulate]) hp.angulate += d * SG.wheelAngulatePerPx;
+        else hp.roll += d * SG.wheelRollPerPx;
+        clampHeadPose(hp.tilt, hp.angulate, hp.roll, hp);
+        if (eng.tool !== 'stapler') inst.setHeadPose(hp.tilt, hp.angulate, hp.roll);
+        return;
+      }
       control.insert(-e.deltaY * IC.wheelMetersPerPx);
     },
     { passive: false },
@@ -1856,7 +2112,7 @@ export function wireM4(ctx: M4Context): M4 {
     errors: [],
     lastToast: '',
     gate: null,
-    snapTo,
+    snapTo: (name, point, manual = false) => snapTo(name, point, false, !manual),
     press,
     nextToolPort,
     insertVia,
@@ -1953,8 +2209,34 @@ export function wireM4(ctx: M4Context): M4 {
           t.quaternion,
           jawDir,
         );
-        if (eng.tool === 'stapler') inst.setArticulation(art);
+        if (eng.tool === 'stapler') {
+          // T971: seating takes over the head (jawPose's yaw; angulate and roll go to 0, a rolled head would not
+          // straddle the structure), eased from the pose at engagement over the snap time; disengage restores the
+          // user's wheel pose.
+          engMs = Math.min(IC.snapDurationMs, engMs + dt);
+          const u = engMs / IC.snapDurationMs;
+          const e = u * u * (3 - 2 * u);
+          inst.setHeadPose(
+            hpFrom.tilt + (art - hpFrom.tilt) * e,
+            hpFrom.angulate * (1 - e),
+            hpFrom.roll * (1 - e),
+          );
+        }
       }
+      // T923: stapler jaws on a chain vein: plates + closing region in the solver (the anvil passes behind, the
+      // vessel rides over it, flattens as they close).
+      if (eng.tool === 'stapler' && !eng.done && m4.veinChain?.isChainVein(eng.target)) {
+        const closing =
+          fire.phase === 'idle' ? 1 : (fire.jaw - fire.closedJaw) / Math.max(1e-6, 1 - fire.closedJaw);
+        tA.set(0, 1, 0).applyQuaternion(inst.tools.stapler.quaternion);
+        m4.veinChain.setJaw(
+          eng.centre,
+          tA,
+          jawDir,
+          eng.radius * veinChainConfig.jaw.openR * Math.max(0, closing),
+        );
+      } else m4.veinChain?.jawOff();
+      if (chainLine && m4.veinChain?.cutOffsets(chainLine, cutOff)) staples.followLine(cutOff);
       setStumpHeartbeat(state.heartbeat);
       // T840: a node in the jaws follows the tip; the clamp's squeeze eases (matrix writes only while moving).
       if (grab.obj) {
@@ -1971,11 +2253,12 @@ export function wireM4(ctx: M4Context): M4 {
       }
       if (fire.update(dt)) onDivide();
       // T841: staples form heel → tip after the compression pause, then the knife runs.
-      if (fire.phase === 'firing' && fire.form > 0 && !guideLine(fire.result.target)) {
+      // T923: the staple rows form behind the firing knob as it travels the cartridge (eased).
+      if (fire.phase === 'firing' && fire.knife > 0 && !guideLine(fire.result.target)) {
         if (!lineOn) beginLine();
-        staples.reveal(fire.form);
+        staples.reveal(fire.knife);
       }
-      inst.setKnife(fire.phase === 'firing' ? fire.knife : 0);
+      inst.setKnob(fire.phase === 'firing' ? fire.knife : 0); // T1008: the modelled stapler's firing knob
       if (clipFire.update(dt)) onClip();
       if (clipFire.phase === 'idle' && !clipLoaded) {
         inst.setClipLoaded((clipLoaded = true)); // reloaded: re-seat for the next clip
@@ -1993,6 +2276,9 @@ export function wireM4(ctx: M4Context): M4 {
               ? Math.max(eng.closed, 1 - control.jaw)
               : 1 - control.jaw,
       );
+      // T1000 (§B4): strokes → masks; shares → reflection limit on the grasper's pull; over-pull → warning only.
+      dissection.update(renderer, dt);
+      retract.setHilumLimit(dissection.limit);
       retract.update(realDt); // T860: a let-go grasp eases back over real time (slow frames must not stretch it)
       const peanut = dissect.tool === 'peanut';
       if ((fx.energised || peanut) && (sampleAcc += dt) >= SAMPLE_MS) {
@@ -2001,6 +2287,7 @@ export function wireM4(ctx: M4Context): M4 {
       }
       // Dissection progresses only while the tip touches the target (T822: no mid-air dissection).
       const done = m4.contact && contactName === dissect.target ? dissect.update(dt) : null;
+      if (dissect.tool === 'peanut' && m4.contact && contactName === dissect.target) inst.stainPeanut(dt); // T930
       if (done !== null) onDissected(done);
       // T825b: tips pick up blood/tissue while energised on tissue or grasping; swabs soak on an active bleed.
       if (pressing) {
@@ -2010,6 +2297,9 @@ export function wireM4(ctx: M4Context): M4 {
         if (gauzeSoak < r.gauzeMax && (tool === 'sponge' || tool === 'peanut') && m4.bleedNear?.(point))
           inst.setSoil('gauze', (gauzeSoak = Math.min(r.gauzeMax, gauzeSoak + (r.gauzePerS * dt) / 1000)));
       }
+      if (retract.limit.overPull) strain.show('overPull');
+      else if (strain.kind === 'overPull' || (strain.kind === 'noFreeWindow' && tool !== 'stapler'))
+        strain.hide();
       fx.update(dt / 1000);
       water.update(dt / 1000, fx.bubbles, fx.sucking ? control.tipPos : null);
       ctx.fog.value = fx.fog.value;
@@ -2034,6 +2324,7 @@ export function wireM4(ctx: M4Context): M4 {
         }
       }
 
+      writeContactCapsules(contactSrc, camera); // T940: visible instruments → tissue capsule uniforms
       if (rig.mode !== mode) {
         mode = rig.mode;
         hands.setView(mode);
@@ -2048,6 +2339,7 @@ export function wireM4(ctx: M4Context): M4 {
     },
     afterRender: () => pip.render(),
     fx,
+    inst,
     cuts,
     water,
     irrigate: irrigateNow,
@@ -2055,6 +2347,15 @@ export function wireM4(ctx: M4Context): M4 {
     contact: false,
     contactPoint,
     bleedNear: null,
+    get veinChain() {
+      return veinChainRef;
+    },
+    set veinChain(c: VeinChain | null) {
+      veinChainRef = c;
+      dissection.attach(c?.core ?? null); // T1000: still at load (main.ts, before the loop starts)
+    },
+    dissection,
+    onOverstretch: null,
     toast,
     walk: {
       reset: resetCase,

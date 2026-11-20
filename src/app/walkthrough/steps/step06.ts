@@ -6,12 +6,13 @@
 // the artery (≈15° off perpendicular vs ≈32° low port; video: low port, occupied by the scope here). A4 stays
 // partly under the lobe, so the framing subject is the trunk + A5 and the glow shows all three.
 import type { Beat, Subject, WalkStep } from '../types';
-import { ART, BR, CAM, RML, UTIL } from './ports';
+import { ART, BR, INF, RML, ANT } from './ports';
 
 const BRANCHES: Subject = [ART, 'middle_lobe_artery_A5'];
 const GLOW: Subject = [ART, 'middle_lobe_artery_A4', 'middle_lobe_artery_A5'];
-/** T885b: the Y split framed with its context, the divided bronchus in front (also keeps the holding jaws in view). */
-const frame = { k: 'frame', subject: [...GLOW, BR] } as const;
+/** T885b: the Y split framed with its context, the divided bronchus in front (also keeps the holding jaws in view).
+ *  T988b (v10): A4 measured out again (it stays partly under the lobe, see above; 0.47–0.56 unoccluded with it). */
+const frame = { k: 'frame', subject: [...BRANCHES, BR] } as const;
 
 const beats: Beat[] = [
   // T867b: no camera move on the first beat. Framing searched in the seek frame reads the rest-pose samples
@@ -21,7 +22,7 @@ const beats: Beat[] = [
     kind: 'transition',
     ms: 800,
     glow: null,
-    say: 'The lobe stays held up through the access incision; the scope looks from the low port.',
+    say: 'The lobe stays held up through the anterior port; the scope looks from the inferior port.',
   },
   {
     id: 'arteries',
@@ -33,8 +34,8 @@ const beats: Beat[] = [
   {
     id: 'peanut-in',
     kind: 'insert',
-    act: { k: 'insert', tool: 'peanut', port: UTIL, target: BRANCHES },
-    say: 'A peanut dissector comes in through the access incision.',
+    act: { k: 'insert', tool: 'peanut', port: ANT, target: BRANCHES },
+    say: 'A peanut dissector comes in through the anterior port.',
   },
   {
     id: 'tunnel',
@@ -53,8 +54,8 @@ const beats: Beat[] = [
   {
     id: 'stapler-in',
     kind: 'insert',
-    act: { k: 'insert', tool: 'stapler', sub: 'vascular-leader', port: UTIL, target: BRANCHES },
-    say: 'The vascular stapler follows a soft leader through the tunnel from the access incision.',
+    act: { k: 'insert', tool: 'stapler', sub: 'vascular-leader', port: ANT, target: BRANCHES },
+    say: 'The vascular stapler follows a soft leader through the tunnel from the anterior port.',
   },
   {
     id: 'fire',
@@ -74,13 +75,13 @@ const beats: Beat[] = [
 
 export const step06: WalkStep = {
   step: 6,
-  scopePort: CAM,
+  scopePort: INF,
   beats,
   end: {
     finish: { arteryDivided: true },
     state: { retract_hilum: 1, retract_fissure: 1 },
     divided: [ART],
-    holds: [{ port: UTIL, target: RML, key: 'retract_fissure' }],
-    scopePort: CAM,
+    holds: [{ port: ANT, target: RML, key: 'retract_fissure' }],
+    scopePort: INF,
   },
 };

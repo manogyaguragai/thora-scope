@@ -26,6 +26,21 @@ export const instrumentLook = {
     metalness: 0.85,
     envMapIntensity: 1.2, // T890 (critic r2 C2): 2 blew the stapler jaws out white close up
   },
+  /** T961 (HS gate): the stapler's own jaw / knuckle steel (shaft is now `shaft` black). Refs 003 (real) + LapSim
+   *  stapler: grey jaws, not the pale pink-white #a4a29e read. Same program as `steel` (uniforms only). */
+  staplerSteel: {
+    // #a4a29e → dark gunmetal (refs); #6e6c69 still read pale pink-silver by the lens. T1009 (B6 frames: near jaws
+    // washed out pale-grey at < 50 mm; at the clamp the grey-mauve jaws were hard to tell from the vein): the headlight
+    // is co-located and inverse-square, so a part 3 cm from the lens gets ≈ 6× the light of the metered tissue. Darker
+    // graphite (lower F0 + diffuse) and a broader, dimmer lobe keep it mid-grey by the lens and dark graphite at
+    // working distance. Metalness 1 / #3a3a3c read as a black slab: no diffuse left for the flat jaw faces.
+    color: '#3e3e41',
+    roughness: 0.7, // headlight peak ∝ 1/roughness⁴: 0.6 → 0.7 spreads it (no pale sheen close up)
+    metalness: 0.7,
+    // T1009: the neutral env's bright cap reflects mostly at grazing angles (Fresnel → 1 whatever the colour): the
+    // silhouette keeps a light rim against dark vein / cavity while the face-on centre stays dark.
+    envMapIntensity: 1.4,
+  },
   white: { color: '#e8e6e0', roughness: 0.45, metalness: 0 }, // depth bands, cautery collar, handle buttons
   accent: { roughness: 0.45, metalness: 0, glowColor: '#ff8a3c' }, // cartridge insert / cautery tip
   gauze: { color: '#e6ded0', roughness: 1, metalness: 0, envMapIntensity: 0.6 }, // T806: dull cotton (0:58); T825 env 0.6
@@ -38,7 +53,8 @@ export const instrumentLook = {
    */
   // T884 (critic S6, ref 05:50 grey green-tinted reload): #2f6fc4 read as flat pastel-blue plastic.
   // T890 (C2): parenchyma grey-green too (05:50), not cream. Matte under the headlight: lighter washed out to grey.
-  cartridge: ['#4a5c50', '#4a5c50', '#4a5c50', '#5a6a5c'],
+  // T1016 (B6 critic): vascular / bronchial reloads vascular blue again (refs 003 Real), matte so it stays mid-blue.
+  cartridge: ['#3d5a80', '#3d5a80', '#3d5a80', '#5a6a5c'],
   cauteryTip: '#8d8f92',
   cauteryGlow: 1.6, // emissive intensity while the cautery is active
   /** T821: neutral grey reflection env for every instrument material (lights.ts; same shape as config.cavityEnv):
@@ -59,12 +75,13 @@ export const instrumentLook = {
    *  (setSoil). Soiled texels turn dielectric and wet (roughness → `roughness`). */
   soil: {
     steel: { color: '#4a2e28', amount: 0.03 }, // faint smudges near the tips by default (T884: 0.12 dark-red blotches)
-    gauze: { color: '#d89a90', amount: 0.3 }, // default slight pink soak
+    gauze: { color: '#d89a90', amount: 0.06 }, // default faint pink soak (T1016: 0.3 read pink, the swab is off-white)
     edge: 0.15, // mask → coverage ramp width
     roughness: 0.35,
     /** T825b (wireM4): live soiling per second of contact, capped; reset to the defaults above on step / mode
      *  change. Steel: energised tip on tissue or a grasp. Gauze: sponge / peanut pressed on an active bleed. */
-    rise: { steelPerS: 0.03, steelMax: 0.05, gauzePerS: 0.2, gauzeMax: 0.85 }, // T884: steelMax 0.4 blotched the stapler; T890: 0.15 still left dark-red blotches
+    // T1016: gauzeMax 0.85 → 0.6 → 0.45 (T1016b) (a fully soaked swab read flat red; capped it stays patchy)
+    rise: { steelPerS: 0.03, steelMax: 0.05, gauzePerS: 0.2, gauzeMax: 0.45 }, // T884: steelMax 0.4 blotched the stapler; T890: 0.15 still left dark-red blotches
   },
 } as const;
 
@@ -109,18 +126,6 @@ export const instrumentTex = {
     normal: 0.7,
     repeat: 3,
   },
-  /** Cartridge insert: `rows` staggered staple pockets across one strip, one pocket pitch per texture repeat. */
-  cartridge: {
-    width: 32,
-    length: 64,
-    rows: 3,
-    pocketWidth: 0.17,
-    pocketLength: 0.7,
-    pocketShade: 0.35,
-    pitch: 0.0035, // metres per pocket (texture repeat along the strip)
-    grain: 0.05,
-    normal: 2,
-  },
 } as const;
 
 export const instrumentGeom = {
@@ -145,49 +150,14 @@ export const instrumentGeom = {
     body: { radius: 0.007, length: 0.045 },
     /** Laparoscopic ring handle: two shanks drop (−Y) from the body to finger/thumb rings. */
     ring: { radius: 0.011, tube: 0.0026, drop: 0.07, rake: 0.02, spread: 0.022, rod: 0.0035 },
-    /** Ring forceps (sponge / peanut, all steel): scissor shanks out to ±X rings. */
+    /** Ring forceps (sponge and the other procedural forceps, all steel): scissor shanks out to ±X rings. */
     scissor: { length: 0.12, spread: 0.03, ring: 0.012, tube: 0.0024, rod: 0.0025 },
     pencil: { radius: 0.0055, length: 0.12, buttons: [0.025, 0.04], button: 0.0018 },
-    /** Powered stapler pistol (white, T841): fluted rotation knob, body, grip + trigger outlines in the (−Y, −Z)
-     *  plane, `thick` across X, a dark fire button on the grip. */
-    pistol: {
-      bodyRadius: 0.016,
-      bodyLength: 0.095,
-      thick: 0.026,
-      knob: { radius: 0.012, length: 0.016, flutes: 8 },
-      button: 0.004,
-      grip: [
-        [0, -0.02],
-        [0, -0.07],
-        [-0.11, -0.1],
-        [-0.12, -0.075],
-        [-0.02, -0.045],
-      ] as readonly (readonly [number, number])[],
-      trigger: [
-        [0, -0.005],
-        [0, -0.02],
-        [-0.085, -0.04],
-        [-0.09, -0.025],
-      ] as readonly (readonly [number, number])[],
-    },
   },
-  /** Ring clamp (02:36): bar shanks ending in smooth oval loops (flattened round wire); fine transverse serrations on
-   *  the clamping face only (T825: the toothed hole read as a gear). */
-  ringClamp: {
-    jawLength: 0.03,
-    jawWidth: 0.0022,
-    jawThick: 0.0013,
-    ringRadius: 0.0055, // ring half-length along Z (outer); half-width = ringRadius × ringAspect
-    ringAspect: 0.72,
-    rim: 0.0016, // loop band width
-    teeth: 36, // serrations round the loop (2 rings each; ≤ 6k tris per tool)
-    toothDepth: 0.00012,
-    radial: 8, // loop cross-section segments
-    open: 38 * deg,
-  },
-  /** Curved blade: rises `rise` over `length` toward the tip (shaft sits `rise` below the tip line). */
-  // T893a (critic r3): a 1.8 mm steel blade read as a thin cream cable when held → a dark ~5 mm insulated blade.
-  retractor: { length: 0.04, rise: 0.012, width: 0.006, thick: 0.005, segments: 20 },
+  /** Walkthrough framing sizes of the (modelled) grasper's heads (shots.ts, walkthrough.config.ts): ring-clamp ring
+   *  half-length, retractor blade length. */
+  ringClamp: { ringRadius: 0.0055 },
+  retractor: { length: 0.04 },
   /** Folded gauze swab: welded sphere, squashed by `shape`, displaced by lumps + fold creases (× radius). */
   gauze: {
     radius: 0.006, // T823: 9 mm read as oversized blobs
@@ -198,12 +168,8 @@ export const instrumentGeom = {
   },
   /** Peanut (kittner): ≈ 7 mm × 11 mm (radius × elongation = half-length). */
   peanut: {
-    jawLength: 0.016,
-    jawWidth: 0.002,
-    jawThick: 0.0012,
     radius: 0.0035,
     elongation: 1.55,
-    crumple: 0.05,
   },
   /** L-hook: white insulating collar tapers to a thin sheath (step), then the bare wire runs on and bends 90° up to
    *  `hook`; the wire ends in a polished ball. */
@@ -234,42 +200,28 @@ export const instrumentGeom = {
     segments: 40,
     open: 40 * deg,
   },
-  /** T841 powered vascular stapler (user's reference photos): long round brushed-steel shaft, dark ridged
-   *  articulation knuckle, long jaws = steel anvil with a curved tapered tip over a channel holding a coloured reload
-   *  (staple-pocket deck, printed depth marks), white pistol handle. */
+  /** Powered vascular stapler: the modelled rig draws it (T1008); these feed head pose, seating (staple.ts) and the
+   *  vein-chain collider (veinChain.config.ts). */
   stapler: {
     shaftRadius: 0.006, // 12 mm
     shaftLength: 0.3,
     jointLength: 0.016, // articulation knuckle
-    knuckleRidges: 4,
     articulation: 0, // rest articulation; jawPose (staple.ts) articulates the head across an engaged structure
     maxArticulation: 45 * deg,
-    headLength: 0.05,
+    /** T970: roll of the jaws about the head's own long axis, |roll| ≤ this (placeholder, surgeon to set). */
+    maxHeadRoll: 180 * deg,
+    /** T970: head pose change per wheel deltaY px (a notch ≈ 100 px): ~3°/notch bends, ~10°/notch roll
+     *  (placeholder, surgeon to set). */
+    wheelTiltPerPx: (3 * deg) / 100,
+    wheelAngulatePerPx: (3 * deg) / 100,
+    wheelRollPerPx: (10 * deg) / 100,
+    /** T1008: articulation joint → jaw tip, = the modelled stapler's `stapler_head` offset (78 mm; unit-tested).
+     *  Seating (jawPose), lens exclusion and the jaw plates pivot here. */
+    headLength: 0.078,
     jawWidth: 0.0085,
-    cartridgeThick: 0.0055,
-    channelThick: 0.0012, // steel channel under the reload
-    anvilThick: 0.0035,
     insertInset: 0.0015, // cartridge insert is this much narrower than the jaw on each side
-    knifeSlot: 0.0008, // gap down the middle of the cartridge insert
-    corner: 0.0012, // jaw cross-section corner radius
-    anvilWidth: 0.88, // × jawWidth: the anvil is a little narrower than the cartridge
     jawGap: 0.0005, // visible gap between insert and anvil when closed
-    nose: 0.004, // rounded cartridge nose length
-    curvedTipLength: 0.011,
-    curvedTipAngle: 40 * deg,
     open: 22 * deg,
-    /** Printed depth marks on both reload sides: every `pitch` from the hinge, long ticks every `longEvery`. */
-    marks: { pitch: 0.005, longEvery: 2, width: 0.00035, short: 0.0012, long: 0.0024, lift: 0.00005 },
-    /** Knife (rides the sled heel → tip while firing): thin steel blade between the staple rows. */
-    knife: { thick: 0.0003, height: 0.0028, length: 0.003 },
-    leader: { radius: 0.0016, tubularSegments: 24, radialSegments: 8 },
-    /** Silicone leader centre-line, local to the anvil tip (+Z forward), a gentle preset curve. */
-    leaderCurve: [
-      [0, 0, 0],
-      [0, 0.004, 0.02],
-      [0, 0.014, 0.045],
-      [0, 0.03, 0.065],
-    ] as readonly (readonly [number, number, number])[],
   },
   /** Clip applier: slim tapered jaws with a groove each holding one leg of a loaded titanium clip (shown while loaded). */
   clip: {
@@ -319,7 +271,7 @@ export const instrumentAnim = {
   jawPerSecond: 4,
   glowPerSecond: 8,
   /** T841 stapler fire (fractions of config.staple.fireMs): compression pause, staples form heel → tip, knife. */
-  staplerFire: { compress: 0.2, form: 0.65 },
+  staplerFire: { compress: 0.2, form: 0 }, // T923: staples form behind the knob as it travels (knife = 0.8 of fireMs)
   /** T841 jaws engaged on a structure (staple.ts jawPose / closedJawFor). */
   engage: {
     clearance: 1.2, // stapler: anvil gap at full opening ≥ this × the structure's diameter where it sits
@@ -333,4 +285,111 @@ export const instrumentAnim = {
     fallbackRadiusM: 0.003, // structure radius without a stump split
     iterations: 3, // pose refinement (the shaft re-aims through the port after each tip move)
   },
+} as const;
+
+/** T930 (HILUM_SLICE_A §A6): peanut blood stain + the maker's wordmark on every shaft. Uniforms / load-built textures
+ *  only, on the shared instrument program (instruments.ts soil hook). */
+export const instruments = {
+  /** The peanut's gauze reddens with dissection contact time: `stain` 0 … 1 rises at `perS` while the peanut touches
+   *  its dissection target, spreading over the gauze soak mask (front width `spread`), pooling darker in the open
+   *  weave (`pool` × gap depth) and deepening light → dark with the amount; stained fibres read wet. */
+  peanutStain: {
+    perS: 0.12, // T961: 0.08 → 0.3; T1016b: 0.12 with the 0.45 cap (≈ 4 s of contact to the cap)
+    // T1016 (B6 critic: flat cherry red): capped below full cover + a sharper soak front → blotches over white cotton
+    max: 0.45, // T1016b: 0.6 still covered most of the swab; ≈ 40–50 % patches over white cotton
+    spread: 0.12,
+    /** Depth light → dark at full stain: `clotLo` where the soak mask is high (later, wetter, lighter blood) …
+     *  `clotHi` where it is low (soaked first: older, clotted, darker) → blotchy tones, not a flat colour. */
+    clotLo: 0.3, // T1016: 0.15 → 0.3 (deeper tone where wet)
+    clotHi: 1,
+    pool: 0.2, // open weave gaps sit this much deeper … (T961: 0.35 → 0.2, read as horizontal banding)
+    fibre: 0.2, // … and this much darker than the threads (T961: 0.4 → 0.2, banding)
+    light: '#8c3f40', // fresh blood on white cotton (T1016: #c4505a cherry pink; T1016b: #a0303a still too saturated)
+    dark: '#4a1416', // soaked, clotted (T1016b: a little less saturated)
+    /** Stained cotton roughness: wet fresh blood … matte clot (instead of the soil's glossy 0.35). */
+    roughWet: 0.6,
+    roughClot: 0.9,
+    resetOnReinsert: true, // a fresh peanut each time the tool goes back in through a port (and on step / mode change)
+  },
+
+  /** "ThoraScope" in white on each shaft near the handle (outside view), rasterised once at load into the shaft /
+   *  steel textures of a short label sleeve; `enabled: false` keeps the same materials, the mark's uniform at 0. */
+  wordmark: {
+    enabled: true,
+    text: 'ThoraScope',
+    font: '600 %PXpx Arial, "Helvetica Neue", sans-serif', // %PX = pixel size; system font, no download
+    /** Ink per shaft: `color` on dark shafts, `colorOnLight` on shafts whose HSL lightness > `lightShaft`
+     *  (steel, the white cautery pencil). */
+    color: '#f2f0ec',
+    colorOnLight: '#0c0c0e',
+    lightShaft: 0.3,
+    opacity: 0.85, // ink share over the shaft colour (dark shafts)
+    opacityOnLight: 1, // dark ink on bright brushed steel needs full strength to read
+    lengthM: 0.022, // sleeve length (snapped to whole shaft texels)
+    fromHandleM: 0.012, // sleeve start distal of the shaft's handle end
+    textHeight: 0.1, // letter box height × the 5 mm shaft's circumference (< 1 / copies)
+    textLength: 0.86, // max text span × sleeve length
+    copies: 2, // opposite sides of the shaft: never two facing the camera at once (any roll)
+    /** Each copy fades with |N·V| between these: copies turned away fade softly, none is cut at the silhouette. */
+    facing: [0.35, 0.65] as const,
+    /** The mark is drawn reading handle → tip; the shader turns it 180° wherever that runs right → left (or down)
+     *  on screen, so it reads upright left → right from any outside view. `readBias` tilts the right/left split
+     *  toward "up" for near-vertical shafts (screen dir · (1, readBias) > 0 = no turn). */
+    readBias: 0.3,
+    texelsPerMm: 12, // sleeve texture resolution (text sharpness); rounded to whole multiples of the shaft texels
+    /** T1007 (HILUM_SLICE_B, Q7): no texture sleeve on these tools; the modelled ones carry the mark as geometry. */
+    textureOff: ['grasper', 'peanut', 'stapler'] as readonly string[],
+  },
+} as const;
+
+/** T1006 (stage B6): modelled grasper / peanut / stapler from `public/models/instruments.opt.glb`
+ *  (modelledInstruments.ts). The glb parts keep their geometry; their materials are replaced at load by one
+ *  config-driven material per kind (`look`), mapped from the glb material names. Angles in degrees as in the glb
+ *  node extras; the `fallback` values apply only where an extra is missing. */
+export const instrumentModelled = {
+  /** T1007: the glb, next to the main model (config.modelUrl's folder); fetched + parsed once in the load stages. */
+  file: 'instruments.opt.glb',
+  /** Tools whose hand instrument is the modelled rig (both grasper sub-options, Q21; T1008: the stapler, all four
+   *  cartridge sub-options, reload colour per sub-option from instrumentLook.cartridge); the rest stay procedural. */
+  use: ['grasper', 'peanut', 'stapler'] as const,
+  /** Rigs whose jaws stay shut whatever the jaw input: the peanut's clamp keeps its swab (the controller's rest
+   *  state is "open"; an opening peanut would drop the gauze). */
+  jawsLocked: ['peanut'] as readonly string[],
+  roots: ['grasper', 'peanut', 'stapler'] as const,
+  /** glb material name → material kind. */
+  materialKinds: {
+    inst_black: 'black',
+    inst_steel: 'steel',
+    inst_jaw: 'jaw',
+    inst_gauze: 'gauze',
+    inst_cartridge: 'cartridge',
+    inst_knob: 'knob',
+    inst_deck: 'deck',
+    inst_wordmark: 'wordmark',
+  } as const,
+  look: {
+    black: instrumentLook.shaft, // matte black shaft / neck / wrist
+    steel: instrumentLook.steel, // polished band, clevis, anvil
+    jaw: instrumentLook.staplerSteel, // dark jaw metal (jaws, channel, knuckle)
+    gauze: instrumentLook.gauze,
+    // T1016: matte (0.45 / env 1 read pale sky-blue by the lens) → stays a mid vascular blue
+    cartridge: { color: instrumentLook.cartridge[0], roughness: 0.65, metalness: 0, envMapIntensity: 0.5 },
+    knob: { color: '#b8661a', roughness: 0.45, metalness: 0.2, envMapIntensity: 1 },
+    deck: { color: '#ffffff', roughness: 0.45, metalness: 0.8, envMapIntensity: 1 }, // × the glb staple-slot map
+    wordmark: { color: '#f2f0ec', roughness: 0.6, metalness: 0, envMapIntensity: 1 },
+  },
+  /** T1008: per-part kind overrides after the glb kinds (the stapler anvil is inst_steel in the glb; on screen the
+   *  polished steel read as a pale oversized head, slice A critic → the dark jaw metal of the channel). */
+  partKinds: { stapler_anvil: 'jaw', stapler_collar: 'jaw' } as Readonly<
+    Record<string, 'black' | 'steel' | 'jaw'>
+  >, // T1009: the polished collar read as a white band by the lens → the jaw graphite too
+  /** Material kinds that take the optional brushed tile (tex pack `inst_brushed`) when one is passed in. */
+  brushedKinds: ['steel', 'jaw'] as const, // T1016: not black / knob (the tile read as crazed, cracked skin)
+  /** T1016 (B6 critic): normal-map strength per material kind on the modelled rigs (uniform only; same program).
+   *  The load-generated UVs stretch the shaft tile over the black wrist / knob → crazed, cracked-skin look. `black`
+   *  is the shared shaft material (procedural shafts too: their faint sheen is mostly the roughness map). */
+  normalScale: { black: 0.2, jaw: 0.3, knob: 0, cartridge: 0 } as Readonly<Partial<Record<string, number>>>,
+  /** UVs generated at load for parts without any: u around the shaft (one turn = 1), v along it per metre. */
+  uvAlongPerMetre: instrumentTex.uvPerMetre,
+  fallback: { maxOpenDeg: 30, maxArticulationDeg: 45 },
 } as const;

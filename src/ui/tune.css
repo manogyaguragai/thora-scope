@@ -1,0 +1,120 @@
+/* T924 ?tune panel. Tokens only (tokens.css). Sits in the black margin left of the 5:4 scope image (side-panel width),
+   collapsed to a small "Tune" chip until opened; scrolls inside its cap instead of growing over the image. */
+.tune-panel {
+  position: fixed;
+  left: var(--space-1);
+  bottom: var(--space-1);
+  z-index: 2; /* above the shell panels it overlaps in the margin */
+  box-sizing: border-box;
+  width: var(--side-panel-width);
+  max-height: calc(100% - 2 * var(--space-1));
+  overflow-y: auto;
+  padding: var(--space-1);
+  background: var(--color-surface-overlay);
+  color: var(--color-text);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-small);
+}
+
+.tune-panel:not([open]) {
+  width: auto;
+}
+
+.tune-panel summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.tune-panel summary:focus-visible,
+.tune-panel button:focus-visible,
+.tune-panel input:focus-visible,
+.tune-panel textarea:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.tune-title {
+  font-size: var(--font-size-body);
+}
+
+.tune-groups,
+.tune-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
+.tune-group {
+  padding-top: var(--space-1);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.tune-field {
+  margin-top: var(--space-1);
+}
+
+.tune-key {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.tune-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.tune-row input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--color-accent);
+}
+
+.tune-num,
+.tune-paste {
+  box-sizing: border-box;
+  background: var(--color-elevated);
+  color: var(--color-text);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font: inherit;
+}
+
+.tune-num {
+  width: 9ch; /* fits "0.570" plus the spinner */
+  min-width: var(--space-6);
+  padding: 2px;
+}
+
+.tune-paste {
+  width: 100%;
+  resize: vertical;
+  padding: var(--space-1);
+}
+
+.tune-note {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--font-size-small);
+}
+
+.tune-button {
+  padding: var(--space-1);
+  background: var(--color-elevated);
+  color: var(--color-text);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tune-button:hover {
+  border-color: var(--color-accent);
+}
+
+.tune-group .tune-button {
+  margin-top: var(--space-1);
+}

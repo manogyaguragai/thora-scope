@@ -7,6 +7,7 @@ test.use({ viewport: { width: 1280, height: 720 } }); // desktop layout: the sco
 
 const SHOTS = 'qa/screenshots';
 const FIRE_MS = 2500; // stapler close + fire + open (1.7 s) + margin
+const FIRE_TIMEOUT_MS = 20_000; // T1019: sim time runs slower than wall time under parallel load; poll, then settle
 const SETTLE_MS = 600; // eased insertion / view settle before a screenshot
 const OUTSIDE_ZOOM_OUT_PX = 1500; // wheel deltaY for the hands-outside shot
 
@@ -82,25 +83,28 @@ test('M4 actions: tools, port swap, vein + bronchus staple-divide, hands, PiP â€
   // the posterior port, then moved to the access incision, which frees the posterior port for the
   // stapler (the v8 vein's stapling angle). Scope in the camera port.
   await page.evaluate(() => {
-    window.__sim.m3?.scope.switchPort('port_camera_8ICS');
+    window.__sim.m3?.scope.switchPort('port_inferior_8ICS');
     window.__sim.m3?.syncScope();
   });
-  expect(await place(page, 'peanut', 'middle_lobe_vein', undefined, 'port_utility_5ICS')).toBe('ok');
+  expect(await place(page, 'peanut', 'middle_lobe_vein', undefined, 'port_anterior_5ICS')).toBe('ok');
   expect(await press(page)).toMatch(/^Passage made/);
-  expect(await place(page, 'grasper', 'lung_upper_lobe_right', 'retractor', 'port_retraction_8ICS')).toBe(
+  expect(await place(page, 'grasper', 'lung_upper_lobe_right', 'retractor', 'port_anterosuperior_3ICS')).toBe(
     'ok',
   );
   await page.keyboard.press('KeyG');
-  expect(await place(page, 'grasper', 'lung_upper_lobe_right', 'retractor', 'port_utility_5ICS')).toBe('ok');
+  expect(await place(page, 'grasper', 'lung_upper_lobe_right', 'retractor', 'port_anterior_5ICS')).toBe('ok');
   await page.keyboard.press('KeyG');
   expect(await page.evaluate(() => window.__sim.m4?.occupancy.swaps)).toBe(1); // the same lobe re-held from another port: a retraction swap (two graspers on different targets are not)
-  expect(await place(page, 'stapler', 'middle_lobe_vein', 'vascular-curved', 'port_retraction_8ICS')).toBe(
-    'ok',
-  );
+  expect(
+    await place(page, 'stapler', 'middle_lobe_vein', 'vascular-curved', 'port_anterosuperior_3ICS'),
+  ).toBe('ok');
   await page.waitForTimeout(SETTLE_MS);
   await page.screenshot({ path: `${SHOTS}/port-swap.png` });
   expect(await press(page)).toBe('ok');
-  await page.waitForTimeout(FIRE_MS);
+  await expect
+    .poll(async () => (await m4State(page)).fin.veinDivided, { timeout: FIRE_TIMEOUT_MS })
+    .toBe(true);
+  await page.waitForTimeout(FIRE_MS); // jaws open off the stumps
   const vein = await m4State(page);
   expect(vein.fin.veinDivided).toBe(true);
   expect(vein.lines).toBe(1);
@@ -108,7 +112,7 @@ test('M4 actions: tools, port swap, vein + bronchus staple-divide, hands, PiP â€
 
   // Bronchus: nodes 11R/12R out (ring clamp), clamp passage, stapler closed â†’ test ventilation (A) â†’ fire.
   for (const node of ['LN_11R', 'LN_12R']) {
-    expect(await place(page, 'grasper', node, 'ring', 'port_utility_5ICS')).toBe('ok');
+    expect(await place(page, 'grasper', node, 'ring', 'port_anterior_5ICS')).toBe('ok');
     expect(await press(page)).toBe('ok');
   }
   expect(await place(page, 'clamp', 'middle_lobe_bronchus')).toBe('ok');
@@ -120,6 +124,9 @@ test('M4 actions: tools, port swap, vein + bronchus staple-divide, hands, PiP â€
   await page.keyboard.press('KeyA');
   expect((await m4State(page)).fin.bronchusTestPassed).toBe(true);
   expect(await press(page)).toBe('ok'); // fire
+  await expect
+    .poll(async () => (await m4State(page)).fin.bronchusDivided, { timeout: FIRE_TIMEOUT_MS })
+    .toBe(true);
   await page.waitForTimeout(FIRE_MS);
   const bronchus = await m4State(page);
   expect(bronchus.fin.bronchusDivided).toBe(true);
@@ -151,7 +158,7 @@ test('T847b clamp stays on; two held graspers persist under the cautery', async 
   await page.goto('/?mode=explore&view=scope&step=3');
   await page.waitForFunction(() => window.__perf?.ready === true, null, { timeout: 120_000 });
   await page.evaluate(() => {
-    window.__sim.m3?.scope.switchPort('port_camera_8ICS');
+    window.__sim.m3?.scope.switchPort('port_inferior_8ICS');
     window.__sim.m3?.syncScope();
   });
   const clamp = () =>
@@ -160,7 +167,7 @@ test('T847b clamp stays on; two held graspers persist under the cautery', async 
       phase: window.__sim.m4?.control.phase,
     }));
 
-  expect(await place(page, 'clamp', 'middle_lobe_vein', undefined, 'port_utility_5ICS')).toBe('ok');
+  expect(await place(page, 'clamp', 'middle_lobe_vein', undefined, 'port_anterior_5ICS')).toBe('ok');
   expect(await page.evaluate(() => window.__sim.m4?.press(true))).toBe('ok');
   await page.waitForTimeout(1200);
   await page.evaluate(() => window.__sim.m4?.press(false));
@@ -178,20 +185,20 @@ test('T847b clamp stays on; two held graspers persist under the cautery', async 
   // Two lung graspers left holding (posterior port: RUL, access incision: RLL), then the cautery joins the
   // second one in the access incision (it takes two; the scope is in the camera port).
   for (const [lobe, port] of [
-    ['lung_upper_lobe_right', 'port_retraction_8ICS'],
-    ['lung_lower_lobe_right', 'port_utility_5ICS'],
+    ['lung_upper_lobe_right', 'port_anterosuperior_3ICS'],
+    ['lung_lower_lobe_right', 'port_anterior_5ICS'],
   ] as const) {
     expect(await place(page, 'grasper', lobe, 'retractor', port)).toBe('ok');
     expect(await press(page)).toBe('ok');
     await page.keyboard.press('KeyG');
   }
-  expect(await place(page, 'cautery', 'hilar_connective_tissue', undefined, 'port_utility_5ICS')).toBe('ok');
+  expect(await place(page, 'cautery', 'hilar_connective_tissue', undefined, 'port_anterior_5ICS')).toBe('ok');
   const inv = await page.evaluate(() => {
     const o = window.__sim.m4?.occupancy;
     return { holds: o?.holds.map((h) => `${h.tool}@${h.port}`) ?? [], graspers: o?.inUse('grasper') ?? 0 };
   });
   expect(inv).toEqual({
-    holds: ['grasper@port_retraction_8ICS', 'grasper@port_utility_5ICS'],
+    holds: ['grasper@port_anterosuperior_3ICS', 'grasper@port_anterior_5ICS'],
     graspers: 2,
   });
   expect(errors).toEqual([]);

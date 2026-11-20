@@ -2,8 +2,10 @@
 // Pure logic: no scene objects. A port's positions (interactionConfig.capacity: the access incision takes two, the
 // 1 cm ports one) are shared by the scope, the tool in the hand and instruments left in it (T820 holds, T840 any
 // placed instrument), within the inventory caps (interactionConfig.inventory).
+import { Matrix4, Quaternion, Vector3 } from 'three';
 import { TARGET_BY_ID, type ToolId } from '../content/targets';
 import { config } from '../core/config';
+import { jawPose } from './actions/staple';
 import { interactionConfig as I, invKind } from './interaction.config';
 
 export const PORT_CONFIG = config.ports; // values in src/core/config.ts
@@ -181,30 +183,50 @@ export class PortOccupancy {
     this.holds.length = 0;
   }
 
-  /** Deviation (deg) of the shaft pleura → target from perpendicular to the target axis; 0 if the target has no
-   *  axis, NaN if target or port is unknown. `point` = live target point (morphs move structures). */
-  approachDeg(targetId: string, port: string, point?: PointLike): number {
+  /** Deviation (deg) from perpendicular to the target axis of the shaft pleura → target, or (T972) of the
+   *  articulated jaws when `jawDir` (world direction, any length) is given; 0 if the target has no axis or a vector is
+   *  zero, NaN if target or port is unknown. `point` = live target point (morphs move structures). `axis` (T987b) =
+   *  the live target axis (stump-plan cut, local vessel axis, fissure-guide normal) instead of targets.ts's. */
+  approachDeg(
+    targetId: string,
+    port: string,
+    point?: PointLike,
+    jawDir?: PointLike,
+    axis?: PointLike,
+  ): number {
     const t = TARGET_BY_ID.get(targetId);
     const p = this.ports.get(port);
     if (!t || !p) return NaN;
     if (!t.axis) return 0;
-    const dx = (point ? point.x : t.point[0]) - p.pleura.x;
-    const dy = (point ? point.y : t.point[1]) - p.pleura.y;
-    const dz = (point ? point.z : t.point[2]) - p.pleura.z;
-    const [ax, ay, az] = t.axis;
+    let dx: number, dy: number, dz: number;
+    if (jawDir) {
+      dx = jawDir.x;
+      dy = jawDir.y;
+      dz = jawDir.z;
+    } else {
+      dx = (point ? point.x : t.point[0]) - p.pleura.x;
+      dy = (point ? point.y : t.point[1]) - p.pleura.y;
+      dz = (point ? point.z : t.point[2]) - p.pleura.z;
+    }
+    const ax = axis ? axis.x : t.axis[0];
+    const ay = axis ? axis.y : t.axis[1];
+    const az = axis ? axis.z : t.axis[2];
     const len = Math.hypot(dx, dy, dz) * Math.hypot(ax, ay, az);
     if (len === 0) return 0;
     return Math.asin(Math.min(1, Math.abs(dx * ax + dy * ay + dz * az) / len)) * RAD2DEG;
   }
 
   /** Can `tool` (sub-option `sub`, e.g. stapler cartridge) act on `targetId` through `port`? The angle check applies
-   *  to the stapler only. The active tool's own port counts as free for it. */
+   *  to the stapler only (on the articulated jaws when `jawDir` is given, against the live `axis` when given). The
+   *  active tool's own port counts as free for it. */
   canFire(
     tool: ToolId,
     targetId: string,
     port: string,
     sub: string | null = null,
     point?: PointLike,
+    jawDir?: PointLike,
+    axis?: PointLike,
   ): FireCheck {
     const t = TARGET_BY_ID.get(targetId);
     if (!t) return 'no-target';
@@ -213,10 +235,58 @@ export class PortOccupancy {
     if (!subs || (sub !== null && subs.length > 0 && !subs.includes(sub))) return 'wrong-tool';
     if (
       tool === 'stapler' &&
-      this.approachDeg(targetId, port, point) > (t.maxApproachDeg ?? PORT_CONFIG.maxApproachDeg)
+      this.approachDeg(targetId, port, point, jawDir, axis) > (t.maxApproachDeg ?? PORT_CONFIG.maxApproachDeg)
     )
       return 'poor-angle';
     if (this.activePort === port || this.hasRoom(port)) return 'ok';
     return this.heldIn(port) > 0 ? 'retraction-in-port' : 'port-full';
   }
+}
+
+const _sjPos = new Vector3();
+const _sjQuat = new Quaternion();
+const _sjX = new Vector3();
+const _sjY = new Vector3();
+const _sjZ = new Vector3();
+const _sjJaw = new Vector3();
+const _sjM = new Matrix4();
+
+/** T987b: the jaws a seated stapler fires with: jawPose's pose through `pivot` on the seat (`centre`, `seatAxis`,
+ *  `radius`), the head articulated within the bend cone (instrumentGeom.stapler.maxArticulation). jawPose's only use
+ *  of the tool's current orientation is the least-roll sign (which side the jaws open toward), so both signs are
+ *  evaluated from canonical frames and the one whose jaws lie closer to ⟂ `live` (the live target axis; default the
+ *  seat axis) is kept: a pure function of the seat, identical at placement (prospective seat) and at fire (the seat
+ *  made), so an accepted placement fires. World direction into `outJaw`; allocation-free. */
+export function seatedJaw(
+  pivot: PointLike,
+  centre: Vector3,
+  seatAxis: Vector3,
+  radius: number,
+  outJaw: Vector3,
+  live: Vector3 = seatAxis,
+): Vector3 {
+  _sjZ.set(centre.x - pivot.x, centre.y - pivot.y, centre.z - pivot.z).normalize();
+  _sjX.copy(seatAxis).addScaledVector(_sjZ, -seatAxis.dot(_sjZ));
+  if (_sjX.lengthSq() < 1e-12) _sjX.set(1, 0, 0).addScaledVector(_sjZ, -_sjZ.x);
+  _sjX.normalize();
+  let best = Infinity;
+  for (let k = 0; k < 2; k++) {
+    if (k === 1) _sjX.negate();
+    _sjY.crossVectors(_sjZ, _sjX);
+    _sjQuat.setFromRotationMatrix(_sjM.makeBasis(_sjX, _sjY, _sjZ));
+    jawPose('stapler', pivot, centre, seatAxis, radius, _sjPos, _sjQuat, _sjJaw);
+    const dev = Math.abs(_sjJaw.dot(live));
+    if (dev < best) {
+      best = dev;
+      outJaw.copy(_sjJaw);
+    }
+  }
+  return outJaw;
+}
+
+/** T853/T987b: seat axis on a fissure-guide segment: the shaft pivot → `mid` without its component along `dir`, so
+ *  jawPose lays the jaws ⟂ it, i.e. along the segment (as far as the bend allows). Into `out`. */
+export function segmentSeatAxis(pivot: PointLike, mid: PointLike, dir: Vector3, out: Vector3): Vector3 {
+  out.set(mid.x - pivot.x, mid.y - pivot.y, mid.z - pivot.z).normalize();
+  return out.addScaledVector(dir, -out.dot(dir)).normalize();
 }

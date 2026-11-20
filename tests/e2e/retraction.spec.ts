@@ -11,10 +11,11 @@ const SHOTS = 'qa/screenshots';
 const RML = 'lung_middle_lobe_right';
 const RUL = 'lung_upper_lobe_right';
 const RLL = 'lung_lower_lobe_right';
-const RET = 'port_retraction_8ICS';
-const UTIL = 'port_utility_5ICS';
+const ASUP = 'port_anterosuperior_3ICS';
+const ANT = 'port_anterior_5ICS';
 const SETTLE_MS = 600;
 const RELEASE_MS = 1200; // retractionConfig.releaseMs (700) + margin
+const LIMIT_TIMEOUT_MS = 15_000; // dissection limit update after scripted strokes (frame-time tick)
 const OLV_MS = 5500; // config.physiology.olvMs (5000) + margin
 
 const place = (page: Page, id: string, target: string, sub?: string, port?: string): Promise<string> =>
@@ -102,18 +103,35 @@ test('retraction: key per lobe + drag → hold → cautery in another port → r
     s.retract_hilum = s.retract_RML_lateral = s.retract_fissure = 0;
     s.deflate_RUL = s.deflate_RML = s.deflate_RLL = 0;
     // T840: the access incision's two positions go to the second grasper + the cautery.
-    window.__sim.m3?.scope.switchPort('port_camera_8ICS');
+    window.__sim.m3?.scope.switchPort('port_inferior_8ICS');
     window.__sim.m3?.syncScope();
   });
 
   // Middle lobe grasp (collapse guard: OLV starts first, the grasp lands once the lung is down).
-  expect(await place(page, 'grasper', RML, 'retractor', RET)).toBe('ok');
+  expect(await place(page, 'grasper', RML, 'retractor', ASUP)).toBe('ok');
   await centre(page);
   expect(await page.evaluate(() => window.__sim.m4?.press(true))).toBe('One-lung ventilation started');
   await page.waitForTimeout(OLV_MS); // button still down
   expect(await page.evaluate(() => window.__sim.state.deflate_RML)).toBe(1);
   await drag(page, 300, UP, 'up');
+  // T1000 (§B4): with the hilar fascia intact the reflection limit holds retract_hilum at 0.30, however hard the pull.
+  const k0 = await keys(page);
+  expect(k0[0]).toBeLessThanOrEqual(0.3 + 1e-6);
+  expect(Math.max(...k0)).toBeGreaterThan(0.25);
+  // Peanut strokes over the branches (scripted, real sample path) raise the limit; the held pull follows it.
+  await page.evaluate(() => {
+    const d = window.__sim.m4?.dissection;
+    d?.scriptStrokes('middle_lobe_vein_V4', ['sheet'], 0, 1);
+    d?.scriptStrokes('middle_lobe_vein_V5', ['sheet'], 0, 1);
+  });
+  // T1019: the shares → limit tick runs at most every shareIntervalMs of frame time (slow under load): poll for it.
+  const limitNow = (): Promise<number> => page.evaluate(() => window.__sim.m4?.dissection.limit ?? 0);
+  await expect.poll(limitNow, { timeout: LIMIT_TIMEOUT_MS }).toBeGreaterThan(0.3);
+  await drag(page, 300, UP, 'up');
   const k1 = await keys(page);
+  const limit = await limitNow();
+  expect(limit).toBeGreaterThan(0.3);
+  expect(k1[0]).toBeLessThanOrEqual(limit + 1e-6);
   expect(Math.max(...k1)).toBeGreaterThan(0.3);
 
   // Hold (G): the grasper stays in its port, the hand is free.
@@ -126,18 +144,18 @@ test('retraction: key per lobe + drag → hold → cautery in another port → r
   await expect(page.locator('.retraction-btn[data-action=release]')).toContainText('(1)');
 
   // Second grasper on the upper lobe; switching to the cautery leaves it in place (no G needed).
-  await grasp(page, RUL, UTIL);
+  await grasp(page, RUL, ANT);
   await drag(page, 300, UP, 'across');
   await page.evaluate(() => window.__sim.m4?.press(false));
   const k2 = await keys(page);
   expect(sum(k2)).toBeGreaterThan(sum(k1) + 0.1); // the two grasps add up
 
   // Cautery through the access incision's second position; the lung stays retracted, both graspers drawn.
-  expect(await place(page, 'cautery', 'hilar_connective_tissue', undefined, UTIL)).toBe('ok');
+  expect(await place(page, 'cautery', 'hilar_connective_tissue', undefined, ANT)).toBe('ok');
   const h2 = await held(page);
-  expect(h2.holds).toEqual([`grasper@${heldPort}`, `grasper@${UTIL}`]);
+  expect(h2.holds).toEqual([`grasper@${heldPort}`, `grasper@${ANT}`]);
   expect(h2.tool).toBe('cautery');
-  expect(h2.toolPort).toBe(UTIL);
+  expect(h2.toolPort).toBe(ANT);
   expect(h2.shown).toBe(2);
   await expect(page.locator('.retraction-btn[data-action=release]')).toContainText('(2)');
   await page.waitForTimeout(SETTLE_MS);
@@ -167,7 +185,7 @@ test('retraction: key per lobe + drag → hold → cautery in another port → r
   await page.evaluate(() => {
     // Step-6 view (fissure open, interlobar artery in sight).
     const { m3, rig } = window.__sim;
-    if (m3 && rig) m3.scope.snapTo(rig.scopePoseOf('cam_6_fissures'), 'port_camera_8ICS');
+    if (m3 && rig) m3.scope.snapTo(rig.scopePoseOf('cam_6_fissures'), 'port_inferior_8ICS');
     m3?.syncScope();
   });
   await page.waitForTimeout(SETTLE_MS);

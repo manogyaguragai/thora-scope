@@ -85,7 +85,7 @@ export const nodesCleared = (s: FinishState): boolean =>
 export function removeNode(s: FinishState, node: string, port: string): FinishResult {
   if (!isRequired(node) && !isOptional(node)) return no('Not a node for removal here');
   if (s.specimens.includes(node)) return no('Node already removed');
-  if (port !== C.accessPort) return no('Use the access incision for the ring clamp');
+  if (port !== C.accessPort) return no('Use the anterior port for the ring clamp');
   if (isOptional(node) && !s.lobeRemoved) return no('Clear 4R/7 at the end, after extraction');
   s.specimens.push(node);
   return ok({ kind: 'hide', node }, { kind: 'specimen', node });
@@ -161,7 +161,7 @@ export function bagExtract(s: FinishState, port: string): FinishResult {
   if (!(s.veinDivided && s.bronchusDivided && s.arteryDivided && s.lobeFree)) {
     return no('Finish all divisions before bagging the lobe');
   }
-  if (port !== C.accessPort) return no('Remove the bag through the access incision');
+  if (port !== C.accessPort) return no('Remove the bag through the anterior port');
   s.lobeRemoved = true;
   s.specimens.push(C.lobe);
   return ok(

@@ -1,15 +1,12 @@
-// Procedural instruments (CONTEXT §6.4, §8 Instruments): every tool is built ONCE at load and only shown/hidden
-// afterwards (§6.10). T819: real VATS proportions — lathed ferrules, bevelled extruded jaws (toothed ring rims,
-// serrated Maryland jaws, stapler channel/insert/anvil), tube-swept hooks and blades, crumpled gauze, handles for the
-// outside view. Parts are merged at load into one geometry per tool part × material (few draw calls). Jaws animate by
-// pivot rotation only. T841: powered stapler (steel shaft, coloured reload, white pistol), fine right-angle clamp
-// opening in its bend plane, clip applier with a loaded clip; articulation / knife / clip via transforms only.
+// Instruments (CONTEXT §6.4, §8 Instruments): every tool is built ONCE at load and only shown/hidden afterwards
+// (§6.10). Grasper, peanut and stapler are the modelled rigs (instruments glb, T1007/T1008, T1010); the rest are
+// procedural (T819: lathed ferrules, bevelled extruded jaws, tube-swept hooks, crumpled gauze, handles), merged at
+// load into one geometry per tool part × material. Jaws animate by pivot rotation only. T841: fine right-angle clamp
+// opening in its bend plane, clip applier with a loaded clip; articulation / clip via transforms only.
 // T825: every opaque material binds the same three texture slots (instrumentTextures.ts, built
 // at load) + one shared soil hook (uniforms only) → one opaque program + the translucent leader. No clipping planes.
 // Local frame: tip at origin, +Z toward the tip.
 import {
-  BoxGeometry,
-  CatmullRomCurve3,
   Color,
   CurvePath,
   CylinderGeometry,
@@ -29,12 +26,26 @@ import {
   Vector2,
   Vector3,
 } from 'three';
-import type { BufferGeometry, Curve, Material, Object3D, WebGLProgramParametersWithUniforms } from 'three';
+import type {
+  BufferGeometry,
+  Curve,
+  Material,
+  Object3D,
+  Texture,
+  WebGLProgramParametersWithUniforms,
+} from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { instrumentGeom as G, instrumentLook as L, instrumentTex as T } from './instruments.config';
-import { buildInstrumentTextures } from './instrumentTextures';
-import type { TexSet } from './instrumentTextures';
+import {
+  instrumentGeom as G,
+  instrumentLook as L,
+  instrumentModelled as MD,
+  instrumentTex as T,
+  instruments,
+} from './instruments.config';
+import { buildInstrumentTextures, wordmarkSpan } from './instrumentTextures';
 import { getInstrumentEnv } from './lights';
+import { buildModelledRigs } from './modelledInstruments';
+import type { ModelledMatKind, ModelledRig } from './modelledInstruments';
 
 /** Hotbar slot ids (src/sim/hotbar.ts) that carry an instrument; 'hands' has none. */
 export const TOOL_IDS = [
@@ -63,10 +74,23 @@ export interface InstrumentSet {
   setGlow(glow: number): void;
   /** T825: blood/tissue soil on the steel tips or soak of the gauze swabs, 0 … 1 (uniform only). */
   setSoil(kind: 'steel' | 'gauze', amount: number): void;
+  /** T930: peanut blood stain 0 … max (uniform only; clamped). */
+  setPeanutStain(stain: number): void;
+  readonly peanutStain: number;
+  /** T930: `dtMs` of dissection contact with the peanut: the stain rises at instruments.peanutStain.perS. */
+  stainPeanut(dtMs: number): void;
+  /** T930: the peanut went (back) in through a port: a fresh one if peanutStain.resetOnReinsert. */
+  peanutInserted(): void;
   /** T841: stapler head articulation about the knuckle (rad, + swings the jaws toward +X). */
   setArticulation(rad: number): void;
-  /** T841: stapler knife travel heel → tip, 0 … 1 (hidden outside (0, 1)). */
-  setKnife(k: number): void;
+  /** T970: stapler head 3-DOF (rad): tilt = bend about the knuckle Y (+ swings the jaws toward +X), angulate =
+   *  bend about X, roll = jaws about the head's own long axis. Bend cone sqrt(tilt²+angulate²) ≤ maxArticulation
+   *  (both scaled), |roll| ≤ maxHeadRoll. `setArticulation(a)` = `setHeadPose(a, 0, current roll)`. */
+  setHeadPose(tilt: number, angulate: number, roll: number): void;
+  /** T970: the clamped stapler head pose (live object, read-only). */
+  readonly headPose: Readonly<HeadPose>;
+  /** T1008: modelled stapler firing knob, 0 = start … 1 = end of travel (no-op on the procedural stapler). */
+  setKnob(progress01: number): void;
   /** T841: the clip applier carries a clip (false once crimped on a vessel; reload = true). */
   setClipLoaded(on: boolean): void;
   /** T872: the load-built materials other procedural tools reuse (same programs, no new variants). */
@@ -86,8 +110,14 @@ interface Tool {
   group: Group;
   jaws: Jaw[];
   sub?: (i: number) => void;
+  /** T1007: modelled tool (instruments glb): its hinges open by rig.setJaw; no sub-option parts (Q21). */
+  rig?: ModelledRig;
+  /** instrumentModelled.jawsLocked: the rig's jaws ignore setJaw. */
+  locked?: boolean;
 }
 type Geo = BufferGeometry;
+/** A material's fixed texture slots (a TexSet, or one with a glb map in place of its own). */
+type MapSet = { readonly map: Texture; readonly roughnessMap: Texture; readonly normalMap: Texture };
 type Pts = readonly (readonly [number, number])[];
 /** Parts awaiting merge, per material (one mesh per material at flush). */
 type Bag = Map<Material, Geo[]>;
@@ -194,7 +224,6 @@ const tube = (
   if (warp) g.computeVertexNormals();
   return scaleUv(g, TAU * r * UV, UV * c.getLength());
 };
-const taper = (k: number) => (t: number, off: Vector3) => off.multiplyScalar(1 - (1 - k) * t);
 const UV_A = new Vector3(1, -1, 0).normalize(); // gauze planar UV axes (⊥ the (1,1,1) diagonal: no seam)
 const UV_B = new Vector3(1, 1, -2).normalize();
 /** Folded gauze swab (unit size): welded sphere, position-hashed lumps + |sin| fold creases (seam-free normals),
@@ -243,36 +272,118 @@ const flush = (bag: Bag, parent: Object3D): void => {
 // T825 soil: blood/tissue mixed in over the map's alpha mask as `soilAmount` rises; soiled texels turn wet dielectric.
 // One hook source for every opaque material (customProgramCacheKey = its text) → same program, per-material uniforms.
 const SE = L.soil.edge.toFixed(3);
-const SOIL_DECL = '#include <common>\nuniform float soilAmount;\nuniform vec3 soilColor;\nfloat soil = 0.0;';
+const SOIL_DECL = `#include <common>
+uniform float soilAmount;
+uniform vec3 soilColor;
+uniform float stainAmount;
+uniform float markFade;
+float soil = 0.0;
+float stainK = 0.0;
+float stainR = 1.0;`;
+// T930 peanut stain (stainAmount 0 on every other material → no change): spreads over the same soak mask (A) as the
+// soil; at full stain the mask still sets the tone (low A = clotted dark, high A = lighter wet blood); the weave gaps
+// (low albedo R) pool deeper and darker so the fibres stay visible; matte-ish roughness instead of the soil's gloss.
+// T930 wordmark sleeves (markFade 1): the painted text fades with |N·V| so no copy is cut off at the silhouette.
+const PS = instruments.peanutStain;
+const MARK = 'instrument:mark-';
+const WM_ = instruments.wordmark;
+const WF = WM_.facing;
+const MARK_BAND = wordmarkSpan().band;
+const vec3 = (hex: string): string => {
+  const c = new Color(hex);
+  return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`;
+};
+const f = (v: number): string => v.toFixed(4);
+const SW = f(PS.spread);
+const GAP = f(1 / (1 - T.gauze.gap)); // albedo R: threads 1 … gaps T.gauze.gap
 const SOIL_MAP = `#include <map_fragment>
-soil = smoothstep(sampledDiffuseColor.a, sampledDiffuseColor.a + ${SE}, soilAmount * (1.0 + ${SE}));
-diffuseColor.rgb = mix(diffuseColor.rgb, soilColor, soil);`;
+float soilMask = sampledDiffuseColor.a;
+if (markFade > 0.0) {
+  // wordmark: turn each copy 180° about its centre where handle → tip runs right → left on screen (reads upright)
+  vec2 dx = dFdx(vMapUv);
+  vec2 dy = dFdy(vMapUv);
+  vec2 along = vec2(dx.y, dy.y); // screen direction in which v (handle → tip) grows
+  float turn = step(dot(along, vec2(1.0, ${f(WM_.readBias)})), 0.0);
+  float u = fract(vMapUv.x);
+  float uc = (floor(u / ${f(MARK_BAND)}) + 0.5) * ${f(MARK_BAND)};
+  vec2 tu = vec2(vMapUv.x - u + 2.0 * uc - u, 1.0 - vMapUv.y);
+  soilMask = mix(soilMask, textureGrad(map, tu, -dx, -dy).a, turn);
+}
+soil = smoothstep(soilMask, soilMask + ${SE}, soilAmount * (1.0 + ${SE}));
+soil *= mix(1.0, smoothstep(${f(WF[0])}, ${f(WF[1])}, abs(dot(normalize(vNormal), normalize(vViewPosition)))), markFade);
+diffuseColor.rgb = mix(diffuseColor.rgb, soilColor, soil);
+float stainCov = smoothstep(sampledDiffuseColor.a, sampledDiffuseColor.a + ${SW}, stainAmount * (1.0 + ${SW}));
+float stainGap = clamp((1.0 - sampledDiffuseColor.r) * ${GAP}, 0.0, 1.0);
+float stainClot = mix(${f(PS.clotLo)}, ${f(PS.clotHi)}, 1.0 - sampledDiffuseColor.a);
+float stainDense = clamp(stainCov * (stainAmount * stainClot + ${f(PS.pool)} * stainGap), 0.0, 1.0);
+vec3 stainCol = mix(${vec3(PS.light)}, ${vec3(PS.dark)}, stainDense) * (1.0 - ${f(PS.fibre)} * stainGap);
+diffuseColor.rgb = mix(diffuseColor.rgb, stainCol, stainCov);
+stainK = stainCov;
+stainR = mix(${f(PS.roughWet)}, ${f(PS.roughClot)}, stainDense);`;
 const SOIL_PBR = `#include <metalnessmap_fragment>
 metalnessFactor *= 1.0 - soil;
-roughnessFactor = mix(roughnessFactor, ${L.soil.roughness.toFixed(3)}, soil);`;
+roughnessFactor = mix(roughnessFactor, ${L.soil.roughness.toFixed(3)}, soil);
+roughnessFactor = mix(roughnessFactor, stainR, stainK);`;
 interface Soil {
   amount: { value: number };
   color: { value: Color };
+  stain: { value: number };
+  fade: { value: number };
 }
 const soilHook =
   (u: Soil) =>
   (p: WebGLProgramParametersWithUniforms): void => {
     p.uniforms.soilAmount = u.amount;
     p.uniforms.soilColor = u.color;
+    p.uniforms.stainAmount = u.stain;
+    p.uniforms.markFade = u.fade;
     p.fragmentShader = p.fragmentShader
       .replace('#include <common>', SOIL_DECL)
       .replace('#include <map_fragment>', SOIL_MAP)
       .replace('#include <metalnessmap_fragment>', SOIL_PBR);
   };
 
-export function buildInstruments(): InstrumentSet {
+/** T970: stapler head pose (rad). */
+export interface HeadPose {
+  tilt: number;
+  angulate: number;
+  roll: number;
+}
+
+/** T970: clamp a head pose in place: bend cone ≤ maxArticulation (tilt + angulate scaled together), |roll| ≤
+ *  maxHeadRoll. Returns `out`. Allocation-free. */
+export function clampHeadPose(tilt: number, angulate: number, roll: number, out: HeadPose): HeadPose {
+  const cone = Math.hypot(tilt, angulate);
+  const k = cone > G.stapler.maxArticulation ? G.stapler.maxArticulation / cone : 1;
+  out.tilt = tilt * k;
+  out.angulate = angulate * k;
+  out.roll = Math.max(-G.stapler.maxHeadRoll, Math.min(G.stapler.maxHeadRoll, roll));
+  return out;
+}
+
+/** T970: stapler jaw direction (heel → tip) in the tool frame for an (already clamped) head pose. The bend is one
+ *  rotation by the cone angle about the in-plane axis (angulate, tilt, 0)/cone, so yaw only gives (sin t, 0, cos t)
+ *  and +angulate (about +X) moves the jaws toward −Y; roll spins the jaws about their own axis (no effect here). */
+export function staplerJawDir(tilt: number, angulate: number, roll: number, out: Vector3): Vector3 {
+  void roll;
+  const cone = Math.hypot(tilt, angulate);
+  if (cone < 1e-9) return out.set(0, 0, 1);
+  const s = Math.sin(cone) / cone;
+  return out.set(tilt * s, -angulate * s, Math.cos(cone));
+}
+
+const _hpPose: HeadPose = { tilt: 0, angulate: 0, roll: 0 };
+
+/** `modelled` (T1007) = the parsed instruments glb scene (load stages): the tools in `instrumentModelled.use`
+ *  (grasper, peanut, stapler) are its rigs, on this set's materials (same programs); the rest are procedural. */
+export function buildInstruments(modelled: Object3D): InstrumentSet {
   const tex = buildInstrumentTextures();
   const envMap = getInstrumentEnv();
   const soils = new Map<string, Soil>();
   const std = (
     p: { color: string; roughness: number; metalness: number; envMapIntensity?: number },
     name: string,
-    set: TexSet,
+    set: MapSet,
     soil: { color: string; amount: number } = { color: L.soil.steel.color, amount: 0 },
   ): MeshStandardMaterial => {
     const { color, roughness, metalness, envMapIntensity = 1 } = p;
@@ -285,16 +396,23 @@ export function buildInstruments(): InstrumentSet {
       envMap, // T821: neutral env (lights.ts), so envMapIntensity applies
       ...set, // T825: map + roughnessMap + normalMap on every opaque material (fixed from load)
     });
-    const u: Soil = { amount: { value: soil.amount }, color: { value: new Color(soil.color) } };
+    const u: Soil = {
+      amount: { value: soil.amount },
+      color: { value: new Color(soil.color) },
+      stain: { value: 0 },
+      fade: { value: name.startsWith(MARK) ? 1 : 0 },
+    };
     soils.set(name, u);
     m.onBeforeCompile = soilHook(u);
     return m;
   };
   const shaftMat = std(L.shaft, 'instrument:shaft', tex.shaft);
   const steel = std(L.steel, 'instrument:steel', tex.steel, L.soil.steel);
+  // T961: darker stapler jaws / knuckle (own uniforms, same program as steel); the other tools keep their bright tips
+  const stSteel = std(L.staplerSteel, 'instrument:stapler-steel', tex.steel, L.soil.steel);
   const white = std(L.white, 'instrument:white', tex.shaft); // same program as the others (uniforms only)
   const gauze = std(L.gauze, 'instrument:gauze', tex.gauze, L.soil.gauze);
-  const cartridge = std({ ...L.accent, color: L.cartridge[0] }, 'instrument:cartridge', tex.cartridge);
+  const peanutGauze = std(L.gauze, 'instrument:peanut', tex.gauze, L.soil.gauze); // T930: own stain uniform
   const cautery = std(
     { ...L.cauteryWire, color: L.cauteryTip },
     'instrument:cautery',
@@ -313,6 +431,36 @@ export function buildInstruments(): InstrumentSet {
     depthWrite: false,
   });
   const cartridgeColors = L.cartridge.map((c) => new Color(c));
+
+  // T930 wordmark sleeves: the base look + its family's mark texture; the text (A = 0) is painted by the soil uniform
+  // at MARK_ON (any amount in (0, 1 / (1 + edge)) covers A = 0 fully and leaves A = 1 untouched), 0 when disabled.
+  const WM = instruments.wordmark;
+  const MARK_ON = 0.5;
+  const hsl = { h: 0, s: 0, l: 0 };
+  /** Ink by shaft lightness (dark ink on steel / the white pencil), blended `opacity` over the shaft colour. */
+  const markLook = (base: string): { color: string; amount: number } => {
+    const light = new Color(base).getHSL(hsl).l > WM.lightShaft;
+    const ink = new Color(light ? WM.colorOnLight : WM.color);
+    return {
+      color: `#${new Color(base).lerp(ink, light ? WM.opacityOnLight : WM.opacity).getHexString()}`,
+      amount: WM.enabled ? MARK_ON : 0,
+    };
+  };
+  const markMats = new Map<Material, MeshStandardMaterial>([
+    [shaftMat, std(L.shaft, 'instrument:mark-shaft', tex.shaftMark, markLook(L.shaft.color))],
+    [steel, std(L.steel, 'instrument:mark-steel', tex.steelMark, markLook(L.steel.color))],
+    [white, std(L.white, 'instrument:mark-white', tex.shaftMark, markLook(L.white.color))],
+  ]);
+  const span = wordmarkSpan();
+  /** Label sleeve just proud of a shaft of radius r whose handle end is at zP. Its UVs repeat the shaft's own (u in
+   *  tiles round, the sleeve's texels copied from the rows it covers) → it is the shaft plus the text, no patch. */
+  const mark = (bag: Bag, base: Material, r: number, zP: number, y: number): void => {
+    const m = markMats.get(base);
+    if (!m || (markTool && WM.textureOff.includes(markTool))) return;
+    const g = new CylinderGeometry(r + G.bandLift, r + G.bandLift, span.length, seg, 1, true);
+    scaleUv(g, TAU * r * UV, 1); // v 0 … 1 = the sleeve rows
+    put(bag, m, g.rotateX(HALF_PI).translate(0, y, zP + span.start + span.length / 2));
+  };
 
   // ── Handles (outside view), behind the shaft's proximal end at z = zP ──
   const H = G.handle;
@@ -402,6 +550,7 @@ export function buildInstruments(): InstrumentSet {
     put(bag, o.ferrule ?? steel, lathe(fp).translate(0, y, 0));
     put(bag, o.shaft ?? shaftMat, cylZ(s.radius, s.length, z1 - s.length, true).translate(0, y, 0));
     if (o.bands ?? true) bands(bag, s.radius, z1, y);
+    mark(bag, o.shaft ?? shaftMat, s.radius, z1 - s.length, y);
     handle(bag, z1 - s.length, y, o.handle);
   };
   /** Hinge pin across the ferrule nose (axis 'x' jaws pivot about X, axis 'y' about Y). */
@@ -428,78 +577,15 @@ export function buildInstruments(): InstrumentSet {
       tool.jaws.push({ pivot, axis, angle: ((axis === 'x' ? -s : s) * open) / 2 });
       return pivot;
     });
+  let markTool: ToolId | null = null; // the tool being built (wordmark textureOff)
   const newTool = (id: ToolId): Tool => {
+    markTool = id;
     const group = new Group();
     group.name = `instrument_${id}`;
     group.visible = false;
     return { group, jaws: [] };
   };
   const bag: Bag = new Map();
-
-  // 2 · grasper: curved lung retractor blade (sub 0) or fenestrated ring clamp (sub 1, 02:36). Like the clamp, a long
-  //     ring-handled forceps through the access incision (03:52 inset); the laparoscopic ring handle is the clip's.
-  const grasper = newTool('grasper');
-  const retractor = new Group();
-  const ringHead = new Group();
-  grasper.group.add(retractor, ringHead);
-  {
-    const r = G.retractor;
-    const curve = new QuadraticBezierCurve3(
-      new Vector3(0, -r.rise, -r.length),
-      new Vector3(0, -r.rise, -r.length / 2),
-      new Vector3(),
-    );
-    const sx = r.width / r.thick;
-    // T893a: dark insulated blade (the shaft's look), not bare steel
-    put(bag, shaftMat, tube(curve, r.segments, r.thick / 2).scale(sx, 1, 1));
-    put(bag, shaftMat, new SphereGeometry(r.thick / 2, seg, seg / 2).scale(sx, 1, 1)); // rounded blade end
-    stem(bag, -r.length, -r.rise, { handle: 'scissor' });
-    flush(bag, retractor);
-  }
-  {
-    const c = G.ringClamp;
-    const rx = c.ringRadius * c.ringAspect;
-    const zc = c.jawLength - c.ringRadius;
-    const n = 2 * c.teeth;
-    const loop = new CatmullRomCurve3(
-      Array.from({ length: n }, (_, k) => {
-        const a = (k / n) * TAU - HALF_PI; // start at the shank end
-        return new Vector3((rx - c.rim / 2) * Math.cos(a), 0, zc + (c.ringRadius - c.rim / 2) * Math.sin(a));
-      }),
-      true,
-    );
-    const flat = c.jawThick / c.rim;
-    const bite = 1 - (2 * c.toothDepth) / c.jawThick;
-    jawPair(grasper, ringHead, -c.jawLength, 0, c.open, 'x', (s) => {
-      const shank = shape([
-        [-c.jawWidth / 2, 0],
-        [c.jawWidth / 2, 0],
-        [c.jawWidth / 2, zc - c.ringRadius + c.rim / 2],
-        [-c.jawWidth / 2, zc - c.ringRadius + c.rim / 2],
-      ]);
-      // Smooth oval loop of flattened round wire; every other ring pulled back on the clamping face (−s·Y only).
-      const ring = tube(
-        loop,
-        n,
-        c.rim / 2,
-        c.radial,
-        (t, off) => {
-          off.y *= flat;
-          if (off.y * s < 0 && Math.round(t * n) % 2) off.y *= bite;
-        },
-        true,
-      );
-      const y = (s * c.jawThick) / 2;
-      return [plate(shank, c.jawThick).translate(0, y, 0), ring.translate(0, y, 0)];
-    });
-    put(bag, steel, pin(-c.jawLength, 0, 'x'));
-    stem(bag, -c.jawLength, 0, { handle: 'scissor' });
-    flush(bag, ringHead);
-  }
-  grasper.sub = (i) => {
-    retractor.visible = i === 0;
-    ringHead.visible = i === 1;
-  };
 
   // 3 · sponge-stick: crumpled gauze ball in steel ring forceps
   const sponge = newTool('sponge');
@@ -523,29 +609,6 @@ export function buildInstruments(): InstrumentSet {
       );
     stem(bag, -2 * Rz, 0, { shaft: steel, handle: 'scissor', bands: false });
     flush(bag, sponge.group);
-  }
-
-  // 4 · peanut: elongated gauze swab gripped by a fixed clamp tip
-  const peanut = newTool('peanut');
-  {
-    const p = G.peanut;
-    const half = p.radius * p.elongation;
-    put(
-      bag,
-      gauze,
-      gauzeBall(p.crumple, G.gauze.folds, p.radius).scale(p.radius, p.radius, half).translate(0, 0, -half),
-    );
-    for (const s of [1, -1]) {
-      const jaw = shape([
-        [-p.jawWidth / 2, 0],
-        [p.jawWidth / 2, 0],
-        [p.jawWidth / 3, p.jawLength - half],
-        [-p.jawWidth / 3, p.jawLength - half],
-      ]);
-      put(bag, steel, plate(jaw, p.jawThick).translate(0, (s * p.jawThick) / 2, -p.jawLength));
-    }
-    stem(bag, -p.jawLength, 0, { shaft: steel, handle: 'scissor', bands: false });
-    flush(bag, peanut.group);
   }
 
   // 5 · cautery (02:36): white insulated pencil shaft tapering to the L-hook wire, emissive glow while active
@@ -633,156 +696,6 @@ export function buildInstruments(): InstrumentSet {
     flush(bag, clamp.group);
   }
 
-  // 7 · powered stapler (T841, user's reference photos): brushed-steel 12 mm shaft, dark ridged articulation knuckle,
-  //     long jaws (steel anvil with a curved tapered tip / silicone leader, over a steel channel holding the coloured
-  //     reload: staple-pocket deck + printed depth marks), a knife on the sled, white pistol handle + rotation knob.
-  const stapler = newTool('stapler');
-  const head = new Group();
-  head.name = 'stapler_head';
-  const S7 = G.stapler;
-  const insertTop = S7.insertInset / 2;
-  const knife = new Mesh(new BoxGeometry(S7.knife.thick, S7.knife.height, S7.knife.length), steel);
-  knife.name = 'stapler_knife';
-  {
-    const s = S7;
-    const r = s.shaftRadius;
-    head.position.z = -s.headLength;
-    head.rotation.y = s.articulation;
-    stapler.group.add(head);
-    const zJ = -s.headLength - s.jointLength;
-    const zShaft = zJ - s.shaftLength;
-    const kp: [number, number][] = [[r, zJ]];
-    const step = s.jointLength / s.knuckleRidges;
-    for (let i = 0; i < s.knuckleRidges; i++)
-      kp.push(
-        [r * 0.86, zJ + step * (i + 0.2)],
-        [r * 0.98, zJ + step * (i + 0.5)],
-        [r * 0.86, zJ + step * (i + 0.8)],
-      );
-    kp.push([r * 0.8, -s.headLength]);
-    put(bag, steel, lathe(kp)); // T875: steel knuckle (the shaft's near-black read as a hole filling the view)
-    put(bag, steel, cylZ(r, s.shaftLength, zShaft, true)); // brushed-steel shaft
-    const P = G.handle.pistol;
-    const K = P.knob;
-    const zB = zShaft - K.length;
-    put(
-      bag,
-      white,
-      lathe(
-        [
-          [K.radius * 0.9, zB],
-          [K.radius, zB + K.length * 0.2],
-          [K.radius, zB + K.length * 0.75],
-          [r * 1.1, zShaft],
-        ],
-        K.flutes,
-      ),
-      cylZ(P.bodyRadius, P.bodyLength, zB - P.bodyLength),
-      new SphereGeometry(P.bodyRadius, seg, seg / 2).scale(1, 1, 0.6).translate(0, 0, zB - P.bodyLength),
-    );
-    for (const o of [P.grip, P.trigger]) {
-      const g = plate(shape(o.map(([yy, z]) => [yy, zB + z] as const)), P.thick * (o === P.grip ? 1 : 0.4));
-      put(bag, white, g.rotateZ(HALF_PI));
-    }
-    const g0 = P.grip[0] ?? [0, 0];
-    put(
-      bag,
-      shaftMat,
-      new SphereGeometry(P.button, seg / 2, seg / 4).translate(0, g0[0] - P.button, zB + g0[1]),
-    );
-    flush(bag, stapler.group);
-    // Head (articulated): hinge drum, steel channel, coloured reload (plain body + nose, pocket deck, depth marks).
-    const top = insertTop + s.jawGap + s.anvilThick; // anvil top above the deck mid-plane
-    const hinge = new CylinderGeometry(r * 0.7, r * 0.7, s.cartridgeThick + top, seg);
-    put(bag, steel, hinge.translate(0, (top - s.cartridgeThick) / 2, 0));
-    const yBody = insertTop - s.cartridgeThick; // reload bottom
-    const deckDrop = s.insertInset * 0.25; // the pocket deck stands this proud of the reload body
-    put(
-      bag,
-      steel,
-      extrudeZ(roundRect(s.jawWidth * 1.04, s.channelThick, s.corner / 2, 0, yBody), s.headLength),
-    );
-    const flatUv = (g: Geo): Geo => {
-      const uv = g.getAttribute('uv');
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, 0, 0); // a pocket-free texel: plain coloured plastic
-      return g;
-    };
-    const bodyH = s.cartridgeThick - deckDrop;
-    put(
-      bag,
-      cartridge,
-      flatUv(extrudeZ(roundRect(s.jawWidth, bodyH, s.corner, 0, yBody + bodyH / 2), s.headLength)),
-      flatUv(
-        new SphereGeometry(1, seg, seg / 2)
-          .scale(s.jawWidth / 2, bodyH / 2, s.nose)
-          .translate(0, yBody + bodyH / 2, s.headLength),
-      ),
-    );
-    const insertW = s.jawWidth - 2 * s.insertInset;
-    const strip = (insertW - s.knifeSlot) / 2;
-    for (const k of [1, -1]) {
-      const xc = (k * (s.knifeSlot + strip)) / 2;
-      const g = extrudeZ(
-        roundRect(strip, s.insertInset, s.insertInset * 0.3, xc, 0),
-        s.headLength - s.insertInset,
-      );
-      const [pos, uv] = [g.getAttribute('position'), g.getAttribute('uv')];
-      for (let i = 0; i < uv.count; i++)
-        // pocket texture: u across the strip, v = staple pitches along it
-        uv.setXY(i, (pos.getX(i) - xc) / strip + 0.5, pos.getZ(i) / T.cartridge.pitch);
-      put(bag, cartridge, g);
-    }
-    const M = s.marks;
-    for (let k = 1; k * M.pitch < s.headLength; k++) {
-      const len = k % M.longEvery ? M.short : M.long;
-      for (const x of [1, -1]) {
-        const tick = new BoxGeometry(M.lift * 2, len, M.width);
-        put(
-          bag,
-          shaftMat,
-          tick.translate(x * (s.jawWidth / 2 + M.lift), insertTop - deckDrop - len / 2, k * M.pitch),
-        );
-      }
-    }
-    flush(bag, head);
-    knife.position.set(0, insertTop + s.jawGap - s.knife.height / 2, 0);
-    knife.visible = false;
-    head.add(knife);
-    const anvil = new Group();
-    head.add(anvil);
-    const yA = insertTop + s.jawGap + s.anvilThick / 2;
-    const aw = s.jawWidth * s.anvilWidth;
-    put(bag, steel, extrudeZ(roundRect(aw, s.anvilThick, s.corner, 0, yA), s.headLength));
-    flush(bag, anvil);
-    const tl = s.curvedTipLength;
-    const tipCurve = new QuadraticBezierCurve3(
-      new Vector3(0, yA, s.headLength - tl * 0.3),
-      new Vector3(0, yA, s.headLength + tl * 0.5),
-      new Vector3(0, yA - tl * Math.sin(s.curvedTipAngle), s.headLength + tl * Math.cos(s.curvedTipAngle)),
-    );
-    const end = tipCurve.getPoint(1);
-    const sx = aw / s.anvilThick;
-    const tipGeo = [
-      tube(tipCurve, 12, s.anvilThick / 2, seg, taper(0.45)),
-      new SphereGeometry(s.anvilThick / 4.4, seg, seg / 2).translate(end.x, end.y, end.z),
-    ].map((g) => g.scale(sx, 1, 1));
-    const tip = new Mesh(merge(tipGeo), steel);
-    const ld = s.leader;
-    const leaderCurve = new CatmullRomCurve3(s.leaderCurve.map(([x, y, z]) => new Vector3(x, y, z)));
-    const leader = new Mesh(
-      new TubeGeometry(leaderCurve, ld.tubularSegments, ld.radius, ld.radialSegments),
-      silicone,
-    );
-    leader.position.set(0, yA, s.headLength);
-    anvil.add(tip, leader);
-    stapler.jaws.push({ pivot: anvil, axis: 'x', angle: -s.open });
-    stapler.sub = (i) => {
-      tip.visible = i === 0;
-      leader.visible = i === 1;
-      cartridge.color.copy(cartridgeColors[i] ?? (cartridgeColors[0] as Color));
-    };
-  }
-
   // 8 · clip applier: slim tapered jaws, each with a groove holding one leg of the loaded titanium clip
   const clip = newTool('clip');
   const clipLegs: Mesh[] = [];
@@ -841,6 +754,7 @@ export function buildInstruments(): InstrumentSet {
       [lu, -c.tipLength],
     ];
     put(bag, steel, lathe(tp), cylZ(c.radius, G.shaft.length, -c.tipLength - G.shaft.length, true));
+    mark(bag, steel, c.radius, -c.tipLength - G.shaft.length, 0);
     for (let i = 1; i <= c.holes; i++) {
       const hole = new CylinderGeometry(c.holeRadius, c.holeRadius, c.holeRadius / 2, seg / 2);
       put(bag, shaftMat, hole.translate(0, c.radius, -c.tipLength - i * c.holeSpacing));
@@ -849,13 +763,62 @@ export function buildInstruments(): InstrumentSet {
     flush(bag, sucker.group);
   }
 
+  // T1007 (HILUM_SLICE_B §B6): the modelled rigs on this set's materials (shared programs + soil / stain uniforms;
+  // peanut_gauze takes the peanut's own stain material). Their own wordmark is geometry.
+  const own: Partial<Record<ModelledMatKind, Material>> = {
+    black: shaftMat,
+    steel,
+    jaw: stSteel,
+    gauze: peanutGauze,
+  };
+  // T1008: the deck takes the glb staple-slot map in the steel set's place (map + roughness + normal maps, same
+  // soil hook → the same program key as every other opaque tool material).
+  const deckSet = (src: Material | null): MapSet => {
+    const m = src instanceof MeshStandardMaterial ? src.map : null;
+    return m ? { ...tex.steel, map: m } : tex.steel;
+  };
+  const rigs = buildModelledRigs(modelled, MD, {
+    makeMaterial: (kind, look, name, src) =>
+      own[kind] ?? std(look, name, kind === 'deck' ? deckSet(src) : tex.shaft),
+  });
+  // T1008: modelled stapler head. The glb joint keeps glTF axes, so an app-frame proxy named `stapler_head` (+Z = jaw
+  // direction, at the joint) mirrors it for every head reader (lens exclusion, e2e); the joint is renamed.
+  const mst = rigs.stapler;
+  const headProxy = new Group();
+  headProxy.name = 'stapler_head';
+  const qModel = new Quaternion();
+  const qModelInv = new Quaternion();
+  for (const r of [rigs.grasper, rigs.peanut, rigs.stapler])
+    for (const m of r.meshes) {
+      const k = MD.partKinds[m.name];
+      if (k) m.material = rigs.materials[k];
+    }
+  // T1016: per-kind normal strength on the modelled parts (uniform only; the normal map stays → same program)
+  for (const [k, v] of Object.entries(MD.normalScale)) {
+    const m = rigs.materials[k as ModelledMatKind];
+    if (m instanceof MeshStandardMaterial && v !== undefined) m.normalScale.setScalar(v);
+  }
+  mst.head.name = 'stapler_head_joint';
+  qModel.copy(mst.model.quaternion);
+  qModelInv.copy(qModel).invert();
+  headProxy.position.copy(mst.head.position).applyQuaternion(qModel);
+  mst.root.add(headProxy);
+  const fromRig = (id: ToolId, rig: ModelledRig): Tool => {
+    rig.root.name = `instrument_${id}`;
+    rig.root.visible = false;
+    return { group: rig.root, jaws: [], rig, locked: MD.jawsLocked.includes(id) };
+  };
+  const staplerTool = fromRig('stapler', rigs.stapler);
+  // every cartridge sub-option on the one modelled stapler: the reload colour per sub-option (config)
+  const cart = rigs.materials.cartridge as MeshStandardMaterial;
+  staplerTool.sub = (i) => void cart.color.copy(cartridgeColors[i] ?? (cartridgeColors[0] as Color));
   const byId: Record<ToolId, Tool> = {
-    grasper,
+    grasper: fromRig('grasper', rigs.grasper),
     sponge,
-    peanut,
+    peanut: fromRig('peanut', rigs.peanut),
     cautery: cauteryTool,
     clamp,
-    stapler,
+    stapler: staplerTool,
     clip,
     sucker,
   };
@@ -863,23 +826,44 @@ export function buildInstruments(): InstrumentSet {
   root.name = 'instruments';
   const tools = {} as Record<ToolId, Group>;
   for (const id of TOOL_IDS) {
-    tools[id] = byId[id].group;
-    root.add(byId[id].group);
-    byId[id].sub?.(0);
+    const t = byId[id];
+    tools[id] = t.group;
+    root.add(t.group);
+    t.sub?.(0);
+    // Parts never move relative to their parent: bake matrices once. Tool roots and jaw pivots keep auto-update
+    // (a modelled rig froze its static parts itself; its jaw meshes are the hinges).
+    if (!t.rig)
+      t.group.traverse((o) => {
+        if ((o as Mesh).isMesh) {
+          o.updateMatrix();
+          o.matrixAutoUpdate = false;
+        }
+      });
   }
-  // Parts never move relative to their parent: bake matrices once. Tool roots and jaw pivots keep auto-update.
-  root.traverse((o) => {
-    if ((o as Mesh).isMesh) {
-      o.updateMatrix();
-      o.matrixAutoUpdate = false;
-    }
-  });
 
   let active: Tool | null = null;
   let activeId: ToolId | null = null;
   let jaw = 0;
   let glow = 0;
+  const stain = (soils.get('instrument:peanut') as Soil).stain;
+  const setStain = (v: number): void => {
+    stain.value = Math.min(PS.max, Math.max(0, v));
+  };
+  // T970: head pose state (clamped); the modelled joint applies it.
+  const headPose: HeadPose = { tilt: 0, angulate: 0, roll: 0 };
+  const setHeadPose = (tilt: number, angulate: number, roll: number): void => {
+    const p = clampHeadPose(tilt, angulate, roll, _hpPose);
+    if (p.tilt === headPose.tilt && p.angulate === headPose.angulate && p.roll === headPose.roll) return;
+    headPose.tilt = p.tilt;
+    headPose.angulate = p.angulate;
+    headPose.roll = p.roll;
+    mst.setHeadPose(p.tilt, p.angulate, p.roll);
+    // the proxy reads the joint back: glb-local rotation conjugated into the app tool frame
+    headProxy.quaternion.copy(qModel).multiply(mst.head.quaternion).multiply(qModelInv);
+  };
+  setHeadPose(G.stapler.articulation, 0, 0);
   const writeJaws = (t: Tool): void => {
+    if (t.rig && !t.locked) t.rig.setJaw(jaw);
     for (const j of t.jaws) j.pivot.rotation[j.axis] = j.angle * jaw;
   };
 
@@ -912,16 +896,25 @@ export function buildInstruments(): InstrumentSet {
       glow = v;
       cautery.emissiveIntensity = L.cauteryGlow * v;
     },
-    setArticulation(rad) {
-      if (head.rotation.y !== rad) head.rotation.y = rad;
+    setPeanutStain: setStain,
+    get peanutStain() {
+      return stain.value;
     },
-    setKnife(k) {
-      const on = k > 0 && k < 1;
-      knife.visible = on;
-      if (!on) return;
-      const K = S7.knife;
-      knife.position.z = K.length + k * (S7.headLength - 2 * K.length);
-      knife.updateMatrix();
+    stainPeanut(dtMs) {
+      if (stain.value < PS.max) setStain(stain.value + (PS.perS * dtMs) / 1000);
+    },
+    peanutInserted() {
+      if (PS.resetOnReinsert) setStain(0);
+    },
+    setArticulation(rad) {
+      setHeadPose(rad, 0, headPose.roll);
+    },
+    setHeadPose,
+    get headPose() {
+      return headPose;
+    },
+    setKnob(p) {
+      mst.setKnob(p);
     },
     setClipLoaded(on) {
       for (const m of clipLegs) m.visible = on;
@@ -929,8 +922,8 @@ export function buildInstruments(): InstrumentSet {
     setSoil(kind, amount) {
       const v = Math.min(1, Math.max(0, amount));
       for (const name of kind === 'gauze'
-        ? ['instrument:gauze']
-        : ['instrument:steel', 'instrument:cautery']) {
+        ? ['instrument:gauze', 'instrument:peanut']
+        : ['instrument:steel', 'instrument:stapler-steel', 'instrument:cautery']) {
         const u = soils.get(name);
         if (u) u.amount.value = v;
       }

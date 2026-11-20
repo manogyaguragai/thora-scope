@@ -24,6 +24,7 @@ import { posedPositions } from './fissureGuide';
 import type { Segment } from './fissureGuide';
 import { fissureGuideConfig } from './fissureGuide.config';
 import { highlightConfig as C } from './highlight.config';
+import { nodeRolesConfig } from './nodeRoles.config';
 import { getStep } from '../sim/steps';
 
 /** Pure: cosine-eased pulse 0…1 with period `periodMs` (0 at t = 0). */
@@ -164,6 +165,12 @@ export function buildHighlight(model: Object3D, segments: readonly Segment[]): H
 
   const overlay = (src: Mesh, kind: Kind): Mesh => {
     const planes = (src.material as Material).clippingPlanes;
+    // T985b: pickOnly structures (hidden layer, under mediastinal_surface) never draw: their glow is lifted out over
+    // the cover with a soft fill, so the covered course reads as a band. Uniform values only (same program).
+    const covered = src.layers.isEnabled(nodeRolesConfig.hiddenLayer) && !src.layers.isEnabled(0);
+    const P = C.pickOnly;
+    const lift = covered && kind !== 'band' ? LIFT[kind] + P.liftM : LIFT[kind];
+    const shape = SHAPE[kind];
     const mat = new ShaderMaterial({
       name: `highlight:${kind}`,
       vertexShader: VERT,
@@ -172,8 +179,8 @@ export function buildHighlight(model: Object3D, segments: readonly Segment[]): H
       uniforms: {
         uColor,
         uSel,
-        uLift: { value: LIFT[kind] },
-        uShape: { value: new Vector3(...SHAPE[kind]) },
+        uLift: { value: lift },
+        uShape: { value: new Vector3(shape[0], shape[1], covered && kind === 'rim' ? P.fill : shape[2]) },
       },
       side: SIDE[kind],
       transparent: true, // fixed from creation (§6.10)
@@ -199,6 +206,8 @@ export function buildHighlight(model: Object3D, segments: readonly Segment[]): H
   model.traverse((o) => {
     const mesh = o as Mesh;
     if (!mesh.isMesh || Array.isArray(mesh.material)) return;
+    // T985b: the v10 pickOnly meshes ship without normals (never shaded); the overlays need them (load time).
+    if (!mesh.geometry.getAttribute('normal')) mesh.geometry.computeVertexNormals();
     byMesh.set(mesh, { src: mesh, rim: overlay(mesh, 'rim'), outline: overlay(mesh, 'outline'), band: null });
   });
   /** Every named node → the overlays of all meshes under it. */

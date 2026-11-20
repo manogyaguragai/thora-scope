@@ -6,15 +6,17 @@
 // the stump check to the step's end (probe: camera port 0.69 unoccluded with the ghost; the access incision put the
 // lens within 12 mm of tissue); the last beat eases the lens high (framing hint 's08:scope-back').
 import type { WalkStep } from '../types';
-import { ART, BR, CAM, RLL, RML, UTIL, VEIN } from './ports';
+import { ART, BR, INF, RLL, RML, ANT, VEIN, stumpOf } from './ports';
 
-const STUMPS = [VEIN, BR, ART] as const;
+/** T988c: the stump meshes on the parent trees (what the lens sees), not the divided structures: those are hidden,
+ *  so their samples read morph influences frozen when they were hidden (a seek and a played run framed apart). */
+const STUMPS = [stumpOf(VEIN), stumpOf(BR), stumpOf(ART)] as const;
 /** The lower lobe, drawn see-through so the stumps behind it read from the camera port. */
 const GHOST = [RLL];
 
 export const step08: WalkStep = {
   step: 8,
-  scopePort: CAM,
+  scopePort: INF,
   beats: [
     {
       id: 'free',
@@ -34,14 +36,14 @@ export const step08: WalkStep = {
       id: 'release',
       kind: 'withdraw',
       act: { k: 'release' },
-      say: 'The retractor lets go and comes out of the access incision.',
+      say: 'The retractor lets go and comes out of the anterior port.',
     },
     {
       id: 'bag-in',
       kind: 'insert',
-      act: { k: 'insert', tool: 'bag', port: UTIL, target: RML },
+      act: { k: 'insert', tool: 'bag', port: ANT, target: RML },
       ms: 5000, // T893b: the open bag stays in view after it comes in (the beat's middle shows it)
-      say: 'A retrieval bag comes in through the access incision.',
+      say: 'A retrieval bag comes in through the anterior port.',
     },
     {
       id: 'bag',
@@ -76,12 +78,12 @@ export const step08: WalkStep = {
       kind: 'transition',
       cam: { k: 'frame', subject: STUMPS },
       ghost: GHOST,
-      say: 'The scope eases back high in the camera port, above where the saline will settle.',
+      say: 'The scope eases back high in the inferior port, above where the saline will settle.',
     },
   ],
   end: {
     finish: { lobeRemoved: true, specimens: ['LN_11R', 'LN_12R', RML] },
     state: { retract_hilum: 0, retract_fissure: 0, deflate_RUL: 1, deflate_RLL: 1 },
-    scopePort: CAM,
+    scopePort: INF,
   },
 };

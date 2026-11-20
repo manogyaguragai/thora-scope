@@ -9,6 +9,10 @@ const ORDER: readonly QualityName[] = config.quality.order;
 const { storageKey } = config.quality;
 
 export class AdaptiveResolution {
+  /** Current floor (tier minRatio, never above the ceiling). */
+  get minRatio(): number {
+    return this.min;
+  }
   /** Current target pixel ratio, quantised to cfg.step / cfg.precision. */
   ratio: number;
   /** Sustained < downgradeFps at minRatio: switch to nextLowerPreset() and call setMaxRatio(). */
@@ -16,6 +20,8 @@ export class AdaptiveResolution {
   locked = false;
   private min: number;
   private max: number;
+  /** Tier floor (presets.*.minRatio, T950); cfg.minRatio until setMaxRatio passes one. */
+  private floor: number;
   private readonly frames: Float32Array;
   private n = 0;
   private windowMs = 0;
@@ -33,15 +39,17 @@ export class AdaptiveResolution {
   ) {
     this.frames = new Float32Array(cfg.windowCapacity);
     this.upHoldMs = cfg.upHoldMs;
+    this.floor = cfg.minRatio;
     this.max = this.min = this.ratio = 0;
     this.setMaxRatio(maxRatio);
     this.ratio = this.max;
   }
 
-  /** New ceiling (preset change / dpr change). Keeps the current ratio clamped, clears the downgrade request. */
-  setMaxRatio(maxRatio: number): void {
+  /** New ceiling (+ optional tier floor) on a tier / dpr change. Keeps the ratio clamped, clears the downgrade request. */
+  setMaxRatio(maxRatio: number, minRatio: number = this.floor): void {
+    this.floor = minRatio;
     this.max = this.round(Math.min(maxRatio, this.cfg.maxRatio));
-    this.min = Math.min(this.cfg.minRatio, this.max);
+    this.min = this.round(Math.min(minRatio, this.max));
     this.ratio = this.clamp(this.ratio);
     this.downgradeRequested = false;
     this.resetWindow();

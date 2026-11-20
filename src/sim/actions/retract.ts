@@ -11,6 +11,7 @@ import { TARGET_BY_ID, lobeOf } from '../../content/targets';
 import { tweenTo, type AppState } from '../state';
 import { config } from '../../core/config';
 import { retractionConfig, type RetractKey } from '../retraction.config';
+import { applyLimit, createLimitResult, type LimitResult } from '../reflectionLimit';
 
 export type { RetractKey };
 export type RetractCheck = 'ok' | 'no-target' | 'not-collapsed';
@@ -20,6 +21,8 @@ const G = retractionConfig.grasp;
 /** The blend's channels: the manifest's retract_* morph keys. */
 export const RETRACT_KEYS = ANATOMY.morphs.filter((m) => m.startsWith('retract_')) as readonly RetractKey[];
 const NK = RETRACT_KEYS.length;
+/** T1000 (§B4): the key the reflection limit caps. */
+const HILUM = RETRACT_KEYS.indexOf('retract_hilum' as RetractKey);
 
 const LOBES = ['deflate_RUL', 'deflate_RML', 'deflate_RLL'] as const;
 const tmp = new Vector3();
@@ -47,6 +50,11 @@ export class Retract {
   private engaged = false;
   /** Per lobe: world direction per key, scaled so the lobe's strongest key has length 1. */
   private readonly dirs = new Map<string, Vector3[]>();
+  /** T1000 (§B4): cap on what the grasps may draw `retract_hilum` to (the reflection limit, 1 = none). Never below the
+   *  pose the grasp started from (a step that set its own reflection is not pulled back). */
+  private hilumLimit = 1;
+  /** The capped pull (weight, over-pull flag with hysteresis, excess); one record, reused for every grasp. */
+  readonly limit: LimitResult = createLimitResult();
 
   constructor(
     private readonly state: AppState,
@@ -77,6 +85,13 @@ export class Retract {
       lobe,
       RETRACT_KEYS.map((_, i) => (dirs[i] ?? tmp.set(0, 0, 0)).clone().divideScalar(max)),
     );
+  }
+
+  /** T1000: set the reflection limit (every frame); a held pull follows it as it rises. */
+  setHilumLimit(limit: number): void {
+    if (limit === this.hilumLimit) return;
+    this.hilumLimit = limit;
+    if (this.engaged) this.apply();
   }
 
   /** Grasp a lobe at `point` (world): a fresh slot (being dragged) and a fresh pull there. */
@@ -152,7 +167,14 @@ export class Retract {
   /** The grasp in slot `i` lets go: its contribution eases back. */
   letGo(i: number): void {
     const s = this.slots[i];
-    if (s?.used) s.letGo = true;
+    if (s?.used) {
+      s.letGo = true;
+      // T1000: the pull held past the reflection limit is dropped first, so the lobe eases back at once.
+      const over = this.limit.overBy;
+      if (over > 0 && HILUM >= 0) s.c[HILUM] = (s.c[HILUM] as number) - over;
+      this.limit.overBy = 0;
+      this.limit.overPull = false;
+    }
     if (i === this.active) {
       this.active = -1;
       this.key = null;
@@ -167,6 +189,8 @@ export class Retract {
   reset(): void {
     for (const s of this.slots) s.used = s.letGo = false;
     this.engaged = false;
+    this.limit.overPull = false;
+    this.limit.overBy = 0;
     this.active = -1;
     this.key = null;
   }
@@ -204,7 +228,11 @@ export class Retract {
       if (s.used) any = true;
     }
     if (changed) this.apply();
-    if (!any) this.engaged = false;
+    if (!any) {
+      this.engaged = false;
+      this.limit.overPull = false;
+      this.limit.overBy = 0;
+    }
   }
 
   /** Blend → state, written only for keys whose value changed. */
@@ -213,6 +241,8 @@ export class Retract {
       let v = this.base[k] as number;
       for (const s of this.slots) if (s.used) v += s.c[k] as number;
       v = Math.min(1, Math.max(0, v));
+      if (k === HILUM)
+        v = applyLimit(v, Math.max(this.hilumLimit, this.base[k] as number), this.limit).weight;
       if (v === this.out[k]) continue;
       this.out[k] = v;
       tweenTo(this.state, RETRACT_KEYS[k] as RetractKey, v, 0);

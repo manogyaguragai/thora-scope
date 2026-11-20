@@ -90,9 +90,9 @@ test('walkthrough steps 4–5: nodes out + bed sealed, bronchus clamp test then 
     [4, s4],
     [5, s5],
   ] as const) {
-    expect(r.start.scopePort, `step ${n} starts in the camera port`).toBe('port_camera_8ICS');
+    expect(r.start.scopePort, `step ${n} starts in the camera port`).toBe('port_inferior_8ICS');
     expect(r.start.holds, `step ${n} hold`).toEqual([
-      { port: 'port_utility_5ICS', target: 'lung_middle_lobe_right' },
+      { port: 'port_anterior_5ICS', target: 'lung_middle_lobe_right' },
     ]);
   }
   expect(s4.end.status, `step 4: ${s4.end.error}`).toBe('holding');

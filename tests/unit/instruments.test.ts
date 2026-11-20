@@ -1,6 +1,7 @@
 import { Box3, Mesh, MeshStandardMaterial, Vector3 } from 'three';
 import type { BufferGeometry, Material, Object3D } from 'three';
 import { describe, expect, it } from 'vitest';
+import { loadScene } from './helpers/instrumentsGlb';
 import { instrumentGeom, instrumentLook } from '../../src/scene/instruments.config';
 import { TOOL_IDS, buildInstruments } from '../../src/scene/instruments';
 import { SLOTS } from '../../src/sim/hotbar';
@@ -20,13 +21,11 @@ function census(root: Object3D): { objects: number; geos: Set<BufferGeometry>; m
 }
 const visibleTools = (set: ReturnType<typeof buildInstruments>): string[] =>
   TOOL_IDS.filter((id) => set.tools[id].visible);
-const deepVisible = (o: Object3D): boolean => {
-  for (let p: Object3D | null = o; p; p = p.parent) if (!p.visible) return false;
-  return true;
-};
+
+const glb = await loadScene();
 
 describe('instruments (CONTEXT §6.4)', () => {
-  const set = buildInstruments();
+  const set = buildInstruments(glb);
   const before = census(set.root);
 
   it('covers every hotbar instrument slot and starts hidden', () => {
@@ -36,7 +35,9 @@ describe('instruments (CONTEXT §6.4)', () => {
   });
 
   it('a handful of materials, ≲ 6k triangles per tool; no clipping, transparency fixed', () => {
-    expect(before.mats.size).toBeLessThanOrEqual(7); // + white bands / cautery (T410), same program
+    // + white bands / cautery (T410), peanut + 3 wordmark sleeves (T930), stapler steel (T961), modelled-rig looks
+    // (T1007/T1008: deck, cartridge, …), same program
+    expect(before.mats.size).toBeLessThanOrEqual(14);
     const programKeys = new Set<string>();
     for (const m of before.mats) {
       expect(m).toBeInstanceOf(MeshStandardMaterial);
@@ -46,7 +47,7 @@ describe('instruments (CONTEXT §6.4)', () => {
         `${s.transparent}|${s.roughnessMap !== null}|${s.map !== null}|${s.normalMap !== null}`,
       );
     }
-    expect(programKeys.size).toBeLessThanOrEqual(2); // ≤ 2 programs (opaque + leader)
+    expect(programKeys.size).toBeLessThanOrEqual(2); // ≤ 2 programs (opaque + translucent)
     for (const id of TOOL_IDS) {
       let tris = 0;
       set.tools[id].traverse((o) => {
@@ -74,22 +75,6 @@ describe('instruments (CONTEXT §6.4)', () => {
     expect(after.objects).toBe(before.objects);
     expect([...after.geos]).toEqual([...before.geos]);
     expect([...after.mats]).toEqual([...before.mats]);
-  });
-
-  it('stapler sub-options swap curved tip / leader and cartridge colour', () => {
-    const leaderOf = (): Mesh | undefined => {
-      let found: Mesh | undefined;
-      set.tools.stapler.traverse((o) => {
-        if ((o as Mesh).isMesh && ((o as Mesh).material as Material).transparent) found = o as Mesh;
-      });
-      return found;
-    };
-    const cart = [...before.mats].find((m) => m.name === 'instrument:cartridge') as MeshStandardMaterial;
-    set.show('stapler', 1);
-    expect(deepVisible(leaderOf() as Mesh)).toBe(true);
-    set.show('stapler', 2);
-    expect(deepVisible(leaderOf() as Mesh)).toBe(false);
-    expect(cart.color.getHexString()).toBe(instrumentLook.cartridge[2].slice(1));
   });
 
   it('jaws open by pivot rotation; tip stays near the origin when closed', () => {

@@ -51,7 +51,7 @@ test('walkthrough step 6: arteries framed, tunnel, square stapler, divided; refl
   const r = await page.evaluate(() => {
     const m4 = window.__sim.m4;
     const o = m4?.occupancy;
-    const ports = ['port_camera_8ICS', 'port_utility_5ICS', 'port_retraction_8ICS'];
+    const ports = ['port_inferior_8ICS', 'port_anterior_5ICS', 'port_anterosuperior_3ICS'];
     return {
       rec: (window as unknown as { __s06: { frames: number; bad: string[] } }).__s06,
       divided: m4?.flags.has('divided:middle_lobe_artery'),

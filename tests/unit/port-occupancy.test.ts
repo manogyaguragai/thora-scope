@@ -4,13 +4,19 @@ import { TARGETS } from '../../src/content/targets';
 
 // Pleura points of public/models/thorax_sim.opt.glb (glTF coords, from the port extras), rounded.
 const PORTS = [
-  { id: 'port_camera_8ICS', pleura: { x: -0.163, y: 0.0842, z: 0.0136 } },
-  { id: 'port_retraction_8ICS', pleura: { x: -0.084, y: 0.0345, z: -0.0749 } },
-  { id: 'port_utility_5ICS', pleura: { x: -0.095, y: 0.0833, z: 0.0856 } },
+  { id: 'port_inferior_8ICS', pleura: { x: -0.163, y: 0.0842, z: 0.0136 } },
+  { id: 'port_anterosuperior_3ICS', pleura: { x: -0.0305, y: 0.0613, z: 0.0878 } }, // v10 node extras
+  { id: 'port_anterior_5ICS', pleura: { x: -0.095, y: 0.0833, z: 0.0856 } },
 ];
-const CAM = 'port_camera_8ICS';
-const ANT = 'port_retraction_8ICS';
-const UTIL = 'port_utility_5ICS';
+const CAM = 'port_inferior_8ICS';
+const ANT = 'port_anterosuperior_3ICS';
+const UTIL = 'port_anterior_5ICS';
+// T987b: fixtures follow targets.ts's (v10) axes.
+const axisOf = (id: string): readonly [number, number, number] =>
+  TARGETS.find((t) => t.id === id)?.axis ?? [0, 0, 1];
+const VA = axisOf('middle_lobe_vein');
+const VEIN_PERP = { x: VA[1], y: -VA[0], z: 0 }; // ⟂ the vein axis
+const VEIN_ALONG = { x: 2 * VA[0], y: 2 * VA[1], z: 2 * VA[2] }; // the axis, not unit length
 
 describe('port occupancy', () => {
   test('T840 capacities: access incision 2 positions (scope included), 1 cm ports 1', () => {
@@ -36,15 +42,26 @@ describe('port occupancy', () => {
     expect(o.hasRoom(ANT)).toBe(false);
     expect(o.insert('clamp', UTIL)).toBe(true); // PA07: encircle the vein via the access incision
     expect(o.canFire('clamp', 'middle_lobe_vein', UTIL)).toBe('ok');
-    // v8 (T844): the vein is too steep for the stapler from the access incision; the posterior port holds the
-    // retraction until it is swapped to the access incision (PA08).
-    expect(o.canFire('stapler', 'middle_lobe_vein', UTIL, 'vascular-curved')).toBe('poor-angle');
+    // T972: the vein uses the 45° default on the articulated jaws: jaws along the vein are refused, the jaws bent ⟂
+    // the vein axis pass. The anterior-superior port holds the retraction here.
+    const jaws = VEIN_PERP;
+    expect(o.canFire('stapler', 'middle_lobe_vein', UTIL, 'vascular-curved', undefined, VEIN_ALONG)).toBe(
+      'poor-angle',
+    );
+    expect(o.canFire('stapler', 'middle_lobe_vein', UTIL, 'vascular-curved', undefined, jaws)).toBe('ok');
     expect(o.canFire('stapler', 'middle_lobe_vein', ANT, 'vascular-curved')).toBe('retraction-in-port');
-    expect(o.canFire('stapler', 'middle_lobe_vein', CAM, 'vascular-curved')).toBe('poor-angle'); // v8, before the scope check
+    expect(o.canFire('stapler', 'middle_lobe_vein', CAM, 'vascular-curved', undefined, jaws)).toBe(
+      'port-full',
+    );
     expect(o.insert('stapler', UTIL)).toBe(true);
     expect(o.canFire('stapler', 'middle_lobe_vein', UTIL, 'bronchial')).toBe('wrong-tool');
     expect(o.canFire('stapler', 'middle_lobe_bronchus', ANT, 'bronchial')).toBe('retraction-in-port'); // v8: needs the swap
-    expect(o.canFire('stapler', 'middle_lobe_artery', UTIL, 'vascular-leader')).toBe('ok'); // PA17
+    // PA18 (T987): v10 artery axis; the straight shaft from the access incision is ≈50° off, jaws bent ⟂ it pass.
+    const artJaws = { x: 0.88, y: 0.46, z: 0 }; // ⟂ targets.ts artery axis
+    expect(o.canFire('stapler', 'middle_lobe_artery', UTIL, 'vascular-leader')).toBe('poor-angle');
+    expect(o.canFire('stapler', 'middle_lobe_artery', UTIL, 'vascular-leader', undefined, artJaws)).toBe(
+      'ok',
+    );
     // PA11: middle lobe grasper (retract_RML_lateral) held via the access incision.
     expect(o.insert('grasper', UTIL)).toBe(true);
     expect(o.hold('lung_middle_lobe_right')).toBe(true);
@@ -111,18 +128,46 @@ describe('port occupancy', () => {
     expect(o.canFire('stapler', 'lung_middle_lobe_right', ANT, 'parenchyma')).toBe('ok');
     // Live point straight along the fissure normal from the access incision → poor angle.
     const u = PORTS[2]?.pleura ?? { x: 0, y: 0, z: 0 };
-    const along = { x: u.x + 0.091, y: u.y - 0.025, z: u.z - 0.032 };
+    const LA = axisOf('lung_middle_lobe_right');
+    const along = { x: u.x + 0.1 * LA[0], y: u.y + 0.1 * LA[1], z: u.z + 0.1 * LA[2] };
     expect(o.canFire('stapler', 'lung_middle_lobe_right', UTIL, 'parenchyma', along)).toBe('poor-angle');
     expect(o.approachDeg('middle_lobe_artery', CAM)).toBeLessThan(PORT_CONFIG.maxApproachDeg);
     expect(o.approachDeg('LN_11R', CAM)).toBe(0); // no axis
     // Live point straight along the axis from the camera fulcrum → 90°.
     const p = PORTS[0]?.pleura ?? { x: 0, y: 0, z: 0 };
-    const pt = { x: p.x - 0.44, y: p.y + 0.89, z: p.z + 0.1 }; // targets.ts vein axis (v8)
+    const pt = { x: p.x + VA[0], y: p.y + VA[1], z: p.z + VA[2] }; // along targets.ts vein axis
     expect(o.approachDeg('middle_lobe_vein', CAM, pt)).toBeCloseTo(90, 3);
     expect(o.canFire('stapler', 'nope', CAM)).toBe('no-target');
     expect(o.canFire('stapler', 'middle_lobe_vein', 'nope')).toBe('no-port');
     expect(o.canFire('cautery', 'middle_lobe_vein', CAM)).toBe('wrong-tool');
     expect(o.moveScope('nope')).toBe(false);
+  });
+
+  test('T972 approach on the articulated jaws', () => {
+    const o = new PortOccupancy(PORTS);
+    const perp = VEIN_PERP;
+    const along = VEIN_ALONG;
+    expect(o.approachDeg('middle_lobe_vein', CAM, undefined, perp)).toBeCloseTo(0, 6);
+    expect(o.approachDeg('middle_lobe_vein', CAM, undefined, along)).toBeCloseTo(90, 3);
+    expect(o.approachDeg('middle_lobe_vein', CAM, undefined, { x: 0, y: 0, z: 0 })).toBe(0);
+    // Absent → the shaft angle (pleura → target): the bronchus from the inferior port is ≈51°, over the 45° default.
+    const shaft = o.approachDeg('middle_lobe_bronchus', CAM);
+    expect(shaft).toBeCloseTo(51.0, 0);
+    expect(o.approachDeg('middle_lobe_bronchus', CAM, undefined, undefined)).toBe(shaft);
+    expect(TARGETS.find((t) => t.id === 'middle_lobe_vein')?.maxApproachDeg).toBeUndefined();
+    expect(o.canFire('stapler', 'middle_lobe_bronchus', CAM, 'bronchial')).toBe('poor-angle');
+    // T987b: the live axis overrides targets.ts's (jaws ⟂ the live axis pass, along it fail).
+    expect(
+      o.approachDeg('middle_lobe_vein', CAM, undefined, perp, { x: VA[0], y: VA[1], z: VA[2] }),
+    ).toBeCloseTo(0, 6);
+    expect(
+      o.approachDeg('middle_lobe_vein', CAM, undefined, perp, { x: -VA[1], y: VA[0], z: 0 }),
+    ).toBeCloseTo(90, 3);
+    expect(o.canFire('stapler', 'middle_lobe_vein', CAM, 'vascular-curved', undefined, perp)).toBe('ok');
+    expect(o.canFire('stapler', 'middle_lobe_vein', CAM, 'vascular-curved', undefined, along)).toBe(
+      'poor-angle',
+    );
+    expect(o.canFire('clamp', 'middle_lobe_vein', CAM, null, undefined, along)).toBe('ok'); // stapler only
   });
 
   test('every target axis/danger entry is well-formed', () => {

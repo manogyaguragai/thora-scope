@@ -42,7 +42,7 @@ describe('structure labels', () => {
   });
 
   test('labelFor strips mesh suffix and falls back to a prettified name', () => {
-    expect(labelFor('port_utility_5ICS.001').name).toBe(STRUCTURE_LABELS.port_utility_5ICS?.name);
+    expect(labelFor('port_anterior_5ICS.001').name).toBe(STRUCTURE_LABELS.port_anterior_5ICS?.name);
     expect(labelFor('some_new_node').name).toBe('Some new node');
   });
 });

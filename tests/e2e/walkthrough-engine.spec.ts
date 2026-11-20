@@ -109,7 +109,7 @@ test('walkthrough: seek 1…9 in place (no reload), each step plays to its final
   console.log(
     await page.evaluate(() => {
       const o = window.__sim.m4?.occupancy;
-      const ports = ['port_camera_8ICS', 'port_utility_5ICS', 'port_retraction_8ICS'];
+      const ports = ['port_inferior_8ICS', 'port_anterior_5ICS', 'port_anterosuperior_3ICS'];
       const ts = ['middle_lobe_vein', 'middle_lobe_artery', 'middle_lobe_bronchus'];
       return ts
         .map((t) => `${t}: ${ports.map((p) => `${p} ${o?.approachDeg(t, p).toFixed(0)}°`).join(', ')}`)
@@ -177,7 +177,11 @@ test('walkthrough: seek(3) rebuilds in place (grasper holding, reflected, scope 
     if (!w) throw new Error('no walkthrough hook');
     await w.seek(5);
     w.prev();
-    await new Promise((r) => setTimeout(r, 200));
+    // T1002c: read the state on the first frame showing step 4 (a fixed 200 ms wait let a loaded runner — two workers,
+    // 100 ms frames × timeScale 12 — play past beat 1 before the read; the check is "replays from its start").
+    const t0 = performance.now();
+    while (w.state().step !== 4 && performance.now() - t0 < 5000)
+      await new Promise((r) => requestAnimationFrame(r));
     return w.state();
   });
   expect(s4.step).toBe(4);

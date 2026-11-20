@@ -8,8 +8,8 @@ import {
 import type { Port } from '../../src/sim/ports';
 
 const port: Port = {
-  id: 'port_utility_5ICS',
-  label: 'Anterior access incision (5th space)',
+  id: 'port_anterior_5ICS',
+  label: 'Anterior port',
   skin: new Vector3(0.1, 0.02, 0),
   pleura: new Vector3(0.08, 0.02, 0),
   axis: new Vector3(-1, 0, 0),

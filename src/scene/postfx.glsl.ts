@@ -55,6 +55,7 @@ uniform vec3 uGain;
 uniform float uSaturation;
 uniform vec2 uTexel;
 uniform vec4 uAA; // amount, threshold, relThreshold, span (texels)
+uniform vec2 uSharpen; // unsharp amount, max change as a fraction of the texel's own value
 uniform vec3 uGlint; // lo, hi (HDR luminance), amount
 varying vec2 vUv;
 
@@ -78,11 +79,15 @@ void main() {
   vec2 uv = 0.5 + dir * k;
   vec3 col = vec3(texture2D(tScene, uv + ca).r, texture2D(tScene, uv).g, texture2D(tScene, uv - ca).b);
   // Edge AA (cheap FXAA-style): on a luma edge, blend with two taps along the edge (hides the upscaled stair-steps).
+  vec3 cN = texture2D(tScene, uv + vec2(0.0, uTexel.y)).rgb;
+  vec3 cS = texture2D(tScene, uv - vec2(0.0, uTexel.y)).rgb;
+  vec3 cE = texture2D(tScene, uv + vec2(uTexel.x, 0.0)).rgb;
+  vec3 cW = texture2D(tScene, uv - vec2(uTexel.x, 0.0)).rgb;
   float lM = lumC(col);
-  float lN = lumC(texture2D(tScene, uv + vec2(0.0, uTexel.y)).rgb);
-  float lS = lumC(texture2D(tScene, uv - vec2(0.0, uTexel.y)).rgb);
-  float lE = lumC(texture2D(tScene, uv + vec2(uTexel.x, 0.0)).rgb);
-  float lW = lumC(texture2D(tScene, uv - vec2(uTexel.x, 0.0)).rgb);
+  float lN = lumC(cN);
+  float lS = lumC(cS);
+  float lE = lumC(cE);
+  float lW = lumC(cW);
   float lMax = max(lM, max(max(lN, lS), max(lE, lW)));
   float lRange = lMax - min(lM, min(min(lN, lS), min(lE, lW)));
   vec2 grad = vec2(lE - lW, lN - lS);
@@ -90,6 +95,11 @@ void main() {
     vec2 t = normalize(vec2(-grad.y, grad.x)) * uTexel * uAA.w;
     vec3 along = texture2D(tScene, uv + t).rgb + texture2D(tScene, uv - t).rgb;
     col = mix(col, (col + along) / 3.0, uAA.x);
+  } else {
+    // T900 mild unsharp mask on texture detail (not on silhouettes, where it would re-sharpen the stair-steps):
+    // restores the crispness the bilinear upsample takes; the step is clamped so speckles can't ring to black/white.
+    vec3 detail = col - 0.25 * (cN + cS + cE + cW);
+    col = max(col + clamp(uSharpen.x * detail, -uSharpen.y * col, uSharpen.y * col), 0.0);
   }
   float glint = uGlint.z * smoothstep(uGlint.x, uGlint.y, min(col.r, min(col.g, col.b)) * uExposure);
   col = ACESFilmicToneMapping(col * uExposure);

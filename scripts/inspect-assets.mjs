@@ -46,9 +46,8 @@ const CONTEXT_NAMES = [
   'clavicula_left',
   'clavicula_right',
   'costal_cartilages',
-  'port_camera_8ICS',
-  'port_utility_5ICS',
-  'port_retraction_8ICS',
+  // Ports: the manifest `ports` keys are the v10 glb node names (T985).
+  ...Object.keys(anatomy.ports).filter((k) => !k.startsWith('$')),
   'thorax_root',
   ...Array.from({ length: 12 }, (_, i) => `rib_R${i + 1}`),
   ...Array.from({ length: 12 }, (_, i) => `rib_L${i + 1}`),

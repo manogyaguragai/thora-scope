@@ -31,7 +31,7 @@ function boxes() {
   const farGroup = new Group();
   farGroup.add(far);
   const port = new Mesh(new BoxGeometry(), mat);
-  port.name = 'port_camera_8ICS';
+  port.name = 'port_inferior_8ICS';
   port.position.z = 3;
   scene.add(near, farGroup, port);
   scene.updateMatrixWorld();
@@ -43,7 +43,7 @@ describe('BVH picking', () => {
     const { scene, near, farGroup } = boxes();
     const cam = camera();
     const picker = buildPickBVH(scene);
-    expect(picker.meshes.map((m) => m.name)).not.toContain('port_camera_8ICS');
+    expect(picker.meshes.map((m) => m.name)).not.toContain('port_inferior_8ICS');
     const hit = picker.pick(0, 0, cam);
     expect(hit?.nodeName).toBe('near');
     expect(hit?.distance).toBeCloseTo(9.5);

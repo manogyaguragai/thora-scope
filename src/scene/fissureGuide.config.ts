@@ -10,7 +10,7 @@ export const fissureGuideConfig = {
   fissures: [
     // T872 (R8): the horizontal line is traced from the inferior camera port (the walkthrough's step-7 lens) over
     // the band points it can see, so every fire lies on the camera-facing side (approximation until the refined model).
-    { neighbour: 'lung_upper_lobe_right', segments: 2, visibleFrom: 'port_camera_8ICS' },
+    { neighbour: 'lung_upper_lobe_right', segments: 2, visibleFrom: 'port_inferior_8ICS' },
     { neighbour: 'lung_lower_lobe_right', segments: 2 },
   ] as readonly { neighbour: string; segments: number; visibleFrom?: string }[],
   /** `visibleFrom` eye: this far in from the port's pleura point toward the middle lobe (the walkthrough's step-7

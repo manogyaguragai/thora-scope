@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
+// T923: the vein division is a chain split now (was T841 stump pieces + caps); see the post-fire checks.
 // T841: powered stapler on the middle lobe vein — jaws seat across the vein (⟂ its local axis), close, staples form
 // heel → tip over time, the knife divides it into a proximal stump (on the vein tree) and a distal stump that stays
 // with the lobe. Screenshots for the visual critic: t841-stapler-{open,closed,fired}.png, t841-stumps.png.
@@ -124,7 +125,7 @@ test('T841 division: stapler across the vein, progressive staples, two stumps �
 
   // Passage behind the vein (clamp), then the vascular stapler seats open across it.
   await page.evaluate(() => {
-    window.__sim.m3?.scope.switchPort('port_camera_8ICS');
+    window.__sim.m3?.scope.switchPort('port_inferior_8ICS');
     window.__sim.m3?.syncScope();
   });
   expect(await place(page, 'clamp', VEIN)).toBe('ok');
@@ -169,51 +170,35 @@ test('T841 division: stapler across the vein, progressive staples, two stumps �
   await page.waitForTimeout(150);
   await page.screenshot({ path: `${SHOTS}/t841-stapler-fired.png` });
 
+  // T923: the vein divides on its chain (no clipping planes, no stump pieces): the vein mesh stays drawn, split at the
+  // cut by the vein-chain shader; the heart stump stays on its pin (retracted 2–3 mm), the lobe stump hangs from the
+  // lobe; the staple line rides both stapled ends. (heartMm: how far the heart end moved from the fire point as the
+  // jaws let go; the stump-stays-still checks live in vein-chain.spec.ts / tests/unit/vein-chain.test.ts.)
+  await page.waitForTimeout(2000); // stumps at rest
   const st = await page.evaluate((vein) => {
     const s = window.__sim.stumps?.split(vein);
-    if (!s) return null;
+    const vc = window.__sim.veinChain;
+    if (!s || !vc) return null;
     const shown = (o: import('three').Object3D | null): boolean => {
       for (; o; o = o.parent) if (!o.visible) return false;
       return true;
     };
-    // Distal piece still joined to the specimen: within 2 mm of the V4/V5 branches or the lobe (current pose).
-    let root = s.segment as import('three').Object3D;
-    while (root.parent) root = root.parent;
-    const v = s.segment.position.clone();
-    const pts = (m: import('three').Mesh, every: number): number[][] => {
-      const out: number[][] = [];
-      const p = m.geometry.getAttribute('position');
-      for (let i = 0; i < p.count; i += every) {
-        m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld);
-        out.push([v.x, v.y, v.z]);
-      }
-      return out;
-    };
-    const others = ['middle_lobe_vein_V4', 'middle_lobe_vein_V5']
-      .flatMap((n) => {
-        const sp = window.__sim.stumps?.split(n);
-        return sp ? [sp.proximal, sp.distal].filter((m) => shown(m)) : [];
-      })
-      .concat([root.getObjectByName('lung_middle_lobe_right') as import('three').Mesh]);
-    const near = others.flatMap((m) => pts(m, 3));
-    let gap = Infinity;
-    for (const [ax = 0, ay = 0, az = 0] of pts(s.distal, 2))
-      for (const [bx = 0, by = 0, bz = 0] of near) gap = Math.min(gap, Math.hypot(ax - bx, ay - by, az - bz));
+    const r = vc.core.veins.find((v) => v.name === vein);
+    const off = new Float64Array(6);
+    const cut = vc.cutOffsets(vein, off);
+    const planes = (s.segment.material as import('three').Material).clippingPlanes ?? [];
     return {
-      proximalPiece: shown(s.proximal),
-      distalPiece: shown(s.distal),
-      proximalStump: s.stump ? shown(s.stump.mesh) : false,
-      distalStump: shown(s.cap),
-      gapMm: gap * 1000,
+      cut: (r?.cut ?? -1) > 0,
+      segmentShown: shown(s.segment),
+      pieces: shown(s.proximal) || shown(s.distal) || shown(s.cap) || (s.stump ? shown(s.stump.mesh) : false),
+      heartMm: cut ? Math.hypot(off[0] ?? 0, off[1] ?? 0, off[2] ?? 0) * 1000 : -1,
+      clipped: planes.slice(1).some((p) => Math.abs(p.constant) < 10),
+      speed: vc.core.world.maxSpeed(),
     };
   }, VEIN);
-  expect(st).toMatchObject({
-    proximalPiece: false,
-    distalPiece: true,
-    proximalStump: true,
-    distalStump: true,
-  });
-  expect(st?.gapMm ?? Infinity).toBeLessThan(2);
+  console.log(`T923 chain division ${JSON.stringify(st)}`);
+  expect(st).toMatchObject({ cut: true, segmentShown: true, pieces: false, clipped: false });
+  expect(st?.speed ?? 1).toBeLessThan(0.01); // at rest within 2 s
 
   await page.keyboard.press('Escape'); // stapler out: both stumps in view
   await page.waitForTimeout(SETTLE_MS * 2);

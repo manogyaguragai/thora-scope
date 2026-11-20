@@ -8,7 +8,7 @@ test.use({ viewport: { width: 1280, height: 720 } });
 
 const SUCKER_KEY = 'Digit9';
 const PEANUT_KEY = 'Digit4';
-const ACCESS_PORT = 'port_utility_5ICS';
+const ANT = 'port_anterior_5ICS';
 const CAUTERY_KEY = 'Digit5';
 const HAZE_HEAVY = 0.6; // stands in for ~25 s of cumulative energy (cautery.config haze.riseRate)
 const HAZE_CLEAR = 0.05;
@@ -149,8 +149,8 @@ test('peanut on the hilar pleura opens it bluntly: no char, no smoke; the dissec
   expect(await page.evaluate(() => window.__sim.m4?.tool)).toBe('peanut');
   // Through the access incision (P: next port), as the reference sequence does: a straight path onto the hilum.
   const portId = () => page.evaluate(() => window.__sim.m4?.control.port?.id ?? null);
-  for (let k = 0; k < 4 && (await portId()) !== ACCESS_PORT; k++) await page.keyboard.press('KeyP');
-  expect(await portId()).toBe(ACCESS_PORT);
+  for (let k = 0; k < 4 && (await portId()) !== ANT; k++) await page.keyboard.press('KeyP');
+  expect(await portId()).toBe(ANT);
   const cell = await findCell(page, 'mediastinal_pleura_hilum', false, (2 * SWEEP_PX) / 1280);
   expect(cell).not.toBeNull();
   if (!cell) return;

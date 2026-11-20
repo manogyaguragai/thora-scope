@@ -1,5 +1,5 @@
 // Guided-mode teaching text (CONTEXT §6.1 item 1). Own wording, paraphrased from docs/BOOK_NOTES.md,
-// docs/VIDEO_STEP_MAP.md and CONTEXT §13. Port labels follow ADR-004. Pending clinician review.
+// docs/VIDEO_STEP_MAP.md and CONTEXT §13. Port labels come from the model manifest (T910). Pending clinician review.
 import { PORT_LABELS } from '../sim/ports';
 
 export interface GuidedStep {
@@ -14,8 +14,8 @@ export interface GuidedStep {
   note?: string;
 }
 
-const CAMERA_PORT = PORT_LABELS.port_camera_8ICS ?? '';
-const ACCESS_INCISION = PORT_LABELS.port_utility_5ICS ?? '';
+const INFERIOR_PORT = PORT_LABELS.port_inferior_8ICS ?? '';
+const ANTERIOR_PORT = PORT_LABELS.port_anterior_5ICS ?? '';
 
 export const GUIDED_STEPS: readonly GuidedStep[] = [
   {
@@ -23,12 +23,12 @@ export const GUIDED_STEPS: readonly GuidedStep[] = [
     rail: 'Inspect',
     title: 'Inspect the chest',
     caption:
-      'The scope goes in through the camera port. With only the left lung ventilated the right lung is down: find the upper, middle and lower lobes, the two fissures and the phrenic nerve before touching anything.',
+      'The scope goes in through the inferior port. With only the left lung ventilated the right lung is down: find the upper, middle and lower lobes, the two fissures and the phrenic nerve before touching anything.',
     points: [
       'The patient lies on the left side, right side up. Only the left lung is ventilated, so the right lung falls away from the chest wall.',
       'Try the ventilation switch: with both lungs ventilated the right lung fills the cavity and hides the hilum, which is why surgery runs on one lung.',
       'Name the landmarks: three right lobes, the horizontal fissure above the middle lobe, the oblique one below it, and the phrenic nerve on the pericardium.',
-      'Ports: inferior camera port low on the side, anterior access incision higher and further forward in the 5th space, posterior 1 cm port. Roles can swap.',
+      'Ports: the inferior port low on the side, the anterior port higher and further forward in the 5th space, and the anterior-superior port. Roles can swap.',
       'A 30° angled telescope lets you look around structures by rotating the optic rather than moving the port.',
     ],
     video: {
@@ -36,7 +36,7 @@ export const GUIDED_STEPS: readonly GuidedStep[] = [
       to: '0:39',
       text: 'In the reference video: a 1 cm working port and a roughly 4 cm access incision are made, then the collapsed lung is surveyed.',
     },
-    portLabel: CAMERA_PORT,
+    portLabel: INFERIOR_PORT,
   },
   {
     step: 2,
@@ -49,14 +49,14 @@ export const GUIDED_STEPS: readonly GuidedStep[] = [
       'The phrenic nerve runs down the pericardium in front of the hilum. Keep the energised tip away from it; heat spread can paralyse the diaphragm.',
       'Open the pleura along the front of the superior pulmonary vein and over the middle lobe vein, not across the vein itself.',
       'Name the landmarks before going deeper: superior pulmonary vein, superior vena cava above it and the azygos vein arching over the top of the hilum.',
-      'The scope now sits in the access incision and looks straight onto the hilum; any port can change job during the case.',
+      'The scope now sits in the anterior port and looks straight onto the hilum; any port can change job during the case.',
     ],
     video: {
       from: '0:46',
       to: '1:13',
       text: 'In the reference video: the scope changes port, two retractors hold the upper and middle lobes back and the pleura over the SVC is cleared bluntly.',
     },
-    portLabel: ACCESS_INCISION,
+    portLabel: ANTERIOR_PORT,
   },
   {
     step: 3,
@@ -76,7 +76,7 @@ export const GUIDED_STEPS: readonly GuidedStep[] = [
       to: '2:17',
       text: 'In the reference video: two vein branches are freed, retraction moves to the access incision and a curved-tip stapler divides both branches in one fire.',
     },
-    portLabel: ACCESS_INCISION,
+    portLabel: ANTERIOR_PORT,
   },
   {
     step: 4,
@@ -95,7 +95,7 @@ export const GUIDED_STEPS: readonly GuidedStep[] = [
       to: '3:04',
       text: 'In the reference video: a node beside the bronchus is grasped and removed, improving the view of the airway.',
     },
-    portLabel: ACCESS_INCISION,
+    portLabel: ANTERIOR_PORT,
   },
   {
     step: 5,
@@ -114,7 +114,7 @@ export const GUIDED_STEPS: readonly GuidedStep[] = [
       to: '3:41',
       text: 'In the reference video: the lobe is pulled to tension the bronchus, a blunt clamp goes around it and it is stapled.',
     },
-    portLabel: ACCESS_INCISION,
+    portLabel: ANTERIOR_PORT,
   },
   {
     step: 6,
@@ -133,14 +133,14 @@ export const GUIDED_STEPS: readonly GuidedStep[] = [
       to: '5:00',
       text: 'In the reference video: two artery branches appear, a silicone leader guides the stapler through a long tunnel and both branches are divided together.',
     },
-    portLabel: ACCESS_INCISION,
+    portLabel: ANTERIOR_PORT,
   },
   {
     step: 7,
     rail: 'Fissures',
     title: 'Complete the fissures',
     caption:
-      'Back at the camera port, a grasper holds the middle lobe and pulls it away. The powered stapler is laid across the horizontal and then the oblique fissure and fired until the lobe is free.',
+      'Back at the inferior port, a grasper holds the middle lobe and pulls it away. The powered stapler is laid across the horizontal and then the oblique fissure and fired until the lobe is free.',
     points: [
       'Doing the fissure last avoids hunting for arteries through fused lung and leaves a smaller raw surface with fewer air leaks.',
       'A short breath shows where the aerated upper and lower lobes meet the flat middle lobe, marking the line to staple along.',
@@ -152,7 +152,7 @@ export const GUIDED_STEPS: readonly GuidedStep[] = [
       to: '6:11',
       text: 'In the reference video: the scope returns to the camera port, the lobe is checked from above and below, and stapler fires complete the fissure.',
     },
-    portLabel: CAMERA_PORT,
+    portLabel: INFERIOR_PORT,
     note: 'Not modelled: the video patient had a middle lobe tumour, so an extra strip of upper lobe was taken with the specimen. Neither is in this model.',
   },
   {
@@ -160,7 +160,7 @@ export const GUIDED_STEPS: readonly GuidedStep[] = [
     rail: 'Lobe out',
     title: 'Lobe out in a bag',
     caption:
-      'The free middle lobe goes into a retrieval bag inside the chest, and the closed bag is drawn out through the access incision.',
+      'The free middle lobe goes into a retrieval bag inside the chest, and the closed bag is drawn out through the anterior port.',
     points: [
       'Bagging the specimen keeps tumour cells off the wound edges and stops the lobe tearing on the way out.',
       'Open the bag fully, then guide the lobe in with a grasper before closing the neck.',
@@ -171,7 +171,7 @@ export const GUIDED_STEPS: readonly GuidedStep[] = [
       to: '6:23',
       text: 'In the reference video: the lobe is placed in a bag and pulled out through the access incision.',
     },
-    portLabel: CAMERA_PORT,
+    portLabel: INFERIOR_PORT,
   },
   {
     step: 9,
@@ -190,7 +190,7 @@ export const GUIDED_STEPS: readonly GuidedStep[] = [
       to: '6:46',
       text: 'In the reference video: nodes are cleared, a chest tube goes in and the stump is checked under saline while ventilating.',
     },
-    portLabel: CAMERA_PORT,
+    portLabel: INFERIOR_PORT,
   },
 ];
 
@@ -203,5 +203,5 @@ export const MODEL_LIMITATIONS: readonly string[] = [
   'Vessel trees stop just inside the lung, so with the lungs hidden you see the hilar vessels only.',
   'See-through pleura can occasionally draw in the wrong order.',
   'The tumour in the reference video, and the extra upper lobe margin taken for it, are not modelled.',
-  'Port positions differ from the video; ports are named by where they sit on this patient (inferior camera port, anterior access incision, posterior port).',
+  'Port positions differ from the video; ports are named by where they sit on this patient (inferior port, anterior port, anterior-superior port).',
 ];

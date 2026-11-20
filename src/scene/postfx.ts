@@ -49,6 +49,7 @@ function makeUniforms(scene: Texture, preset: QualityPreset) {
     uAA: {
       value: new Vector4(C.edgeAA.amount, C.edgeAA.threshold, C.edgeAA.relThreshold, C.edgeAA.spanTexels),
     },
+    uSharpen: { value: new Vector2(C.sharpen.amount, C.sharpen.maxRel) },
     uGlint: { value: new Vector3(C.glint.lo, C.glint.hi, C.glint.amount) },
   };
 }
@@ -95,6 +96,19 @@ export function createPostFx(renderer: WebGLRenderer, preset: QualityPreset): Po
       lumFrag,
     ),
   );
+  // T900 centre-weighted metering (built once): exposure keys on what the scope looks at (the near working area);
+  // the dark far cavity at the rim barely counts, so it stays dark instead of being lifted back up.
+  const meterWeights = new Float32Array(AE.size * AE.size);
+  let weightSum = 0;
+  for (let y = 0; y < AE.size; y++)
+    for (let x = 0; x < AE.size; x++) {
+      const dx = (x + 0.5) / AE.size - 0.5;
+      const dy = (y + 0.5) / AE.size - 0.5;
+      const w = Math.exp(-(dx * dx + dy * dy) / (2 * AE.centreSigma * AE.centreSigma));
+      meterWeights[y * AE.size + x] = w;
+      weightSum += w;
+    }
+  const darkFloor = (255 * (AE.darkFloorLog2 - AE.minLog2)) / (AE.maxLog2 - AE.minLog2); // packed meter units
   const meterMs = 1000 / AE.hz;
   let exposure = 1;
   let exposureTarget = 1;
@@ -104,9 +118,19 @@ export function createPostFx(renderer: WebGLRenderer, preset: QualityPreset): Po
   const onMeter = (): void => {
     pending = false;
     let sum = 0;
-    for (let i = 0; i < meterPixels.length; i += 4) sum += meterPixels[i] as number;
-    const log2Avg = AE.minLog2 + (sum / ((meterPixels.length / 4) * 255)) * (AE.maxLog2 - AE.minLog2);
-    exposureTarget = Math.min(AE.max, Math.max(AE.min, AE.key / 2 ** log2Avg));
+    let peak = 0;
+    for (let i = 0; i < meterWeights.length; i++) {
+      const v = meterPixels[i * 4] as number;
+      sum += Math.max(v, darkFloor) * (meterWeights[i] as number);
+      if (v > peak) peak = v;
+    }
+    const range = AE.maxLog2 - AE.minLog2;
+    const log2Avg = AE.minLog2 + (sum / (weightSum * 255)) * range;
+    const log2Peak = AE.minLog2 + (peak / 255) * range;
+    // T900b: the brightest meter cell (the nearest tissue) may not exceed AE.peak, so locking on the near field
+    // can't blow it out when the (darker) far field pulls the average down.
+    const target = Math.min(AE.key / 2 ** log2Avg, AE.peak / 2 ** log2Peak);
+    exposureTarget = Math.min(AE.max, Math.max(AE.min, target));
   };
   const onMeterFail = (): void => {
     pending = false;

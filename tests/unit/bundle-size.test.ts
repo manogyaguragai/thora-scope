@@ -18,6 +18,7 @@ const LAZY_CHUNKS = [
   'wireM5',
   'debrief',
   'wireM7',
+  'tunePanel',
 ]; // dynamic import()
 
 if (!existsSync(html) && !strict)

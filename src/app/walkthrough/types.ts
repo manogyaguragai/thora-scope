@@ -4,8 +4,8 @@
 import type { FinishState } from '../../sim/actions/finish';
 import type { TweenKey } from '../../sim/state';
 
-/** Internal port ids (stable; display labels live in src/sim/ports.ts PORT_LABELS). */
-export type PortId = 'port_camera_8ICS' | 'port_utility_5ICS' | 'port_retraction_8ICS';
+/** Port ids (src/content/anatomy.json `ports`; display labels via src/sim/ports.ts PORT_LABELS). */
+export type PortId = 'port_inferior_8ICS' | 'port_anterior_5ICS' | 'port_anterosuperior_3ICS';
 
 /** What a beat is about: anatomy node name(s) (src/content/anatomy.json / targets), or a special subject. */
 export type Subject =
@@ -47,11 +47,21 @@ export type Act =
    *  the retract keys never relax. */
   | { readonly k: 'handoff'; readonly port: PortId; readonly target: Subject }
   /** Jaws close on the target; the lung follows `key` → `to` (tweened, jaws following); `hold` keeps holding. */
-  | { readonly k: 'grasp'; readonly key?: TweenKey; readonly to?: number; readonly hold?: boolean }
+  | {
+      readonly k: 'grasp';
+      readonly key?: TweenKey;
+      readonly to?: number;
+      readonly hold?: boolean;
+      /** T912: a second state key eased with `key` (to the same value), e.g. the middle lobe rolled out sideways
+       *  as the lung is drawn back, so the hilum opens to the anterior-port scope. */
+      readonly also?: TweenKey;
+    }
   /** Release the persistent hold (lobe extraction, step 8) and withdraw that grasper. */
   | { readonly k: 'release' }
-  /** Energy / blunt strokes along a path over the target: progressive dissection (+ light smoke for cautery). */
-  | { readonly k: 'sweep'; readonly strokes?: number }
+  /** Energy / blunt strokes along a path over the target: progressive dissection (+ light smoke for cautery).
+   *  T1002: `dissect` = a peanut stroke plan (walkthrough.config.ts dissect.plans) run on the real dissection path
+   *  (masks, vein freedom, reflection limit) instead of the zig-zag. */
+  | { readonly k: 'sweep'; readonly strokes?: number; readonly dissect?: string }
   /** Jaws close across the target without firing (clamp, stapler close). */
   | { readonly k: 'close' }
   /** Stapler: (articulate perpendicular,) close, fire, open; division into two stumps + staple lines. */
@@ -70,8 +80,8 @@ export type Act =
   | { readonly k: 'suction' }
   /** Bag the free lobe and take it out through the access incision. */
   | { readonly k: 'bag' }
-  /** Ease a state key (start pose). */
-  | { readonly k: 'pose'; readonly key: TweenKey; readonly to: number }
+  /** Ease a state key (start pose). T1002 `limit`: no further than the reflection limit the dissection allows. */
+  | { readonly k: 'pose'; readonly key: TweenKey; readonly to: number; readonly limit?: boolean }
   /** A look-only check (finish flags), narrated by the camera move. */
   | { readonly k: 'set'; readonly finish: Partial<FinishState> };
 
@@ -122,6 +132,9 @@ export interface EndState {
   readonly bedSealed?: boolean;
   /** Fissure segments fired (step 7). */
   readonly fissureFires?: number;
+  /** T1002: dissection plans (walkthrough.config.ts dissect.plans) the step ran, replayed instantly on a seek into a
+   *  later step while the middle lobe vein is still undivided. */
+  readonly dissect?: readonly string[];
 }
 
 export interface WalkStep {

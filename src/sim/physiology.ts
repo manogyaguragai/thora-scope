@@ -11,6 +11,26 @@ export function heartbeatWave(phase: number): number {
   return phase < SYSTOLE_FRACTION ? Math.sin((Math.PI * phase) / SYSTOLE_FRACTION) : 0;
 }
 
+const SVC = P.svcFill;
+/** Phase of the heartbeatWave peak (mid-systole). */
+export const HEARTBEAT_PEAK_PHASE = SYSTOLE_FRACTION / 2;
+const SVC_A = (((HEARTBEAT_PEAK_PHASE - SVC.aLeadPhase) % 1) + 1) % 1;
+const SVC_V = (SVC_A + SVC.vAfterAPhase) % 1;
+const SVC_K = 1 / (2 * SVC.width * SVC.width);
+
+/** Wrapped distance on the unit cycle, squared-Gaussian bump. */
+function bump(phase: number, centre: number): number {
+  let d = Math.abs(phase - centre);
+  if (d > 0.5) d = 1 - d;
+  return Math.exp(-d * d * SVC_K);
+}
+
+/** T1005: SVC fill 0 (collapsed) … 1 (full); a and v waves with x/y descents, a wave ahead of the ventricular beat. */
+export function svcFillWave(phase: number): number {
+  const v = SVC.aAmp * bump(phase, SVC_A) + SVC.vAmp * bump(phase, SVC_V);
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
 /** 0→1 eased over inspiration (inspFraction of the cycle), 1→0 over expiration. */
 export function breathWave(phase: number): number {
   const f = P.inspFraction;

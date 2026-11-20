@@ -14,7 +14,9 @@ const GRID = { x: 64, y: 40, extent: 0.85 }; // NDC samples per axis, ±extent (
 // Fraction of grid rays that must land on the step's focus structures (T807b: steps 4 and 7 use poseFix re-aims).
 const MIN_FOCUS_HITS: Readonly<Record<number, number>> = {
   2: 0.03,
-  3: 0.03,
+  // T988b v10: at the step-3 start the hilar fill (dissect layer 2) still covers the vein but for the strip where it
+  // thins over it (HILUM_SLICE_B §B4); the dissection masks (T1000/T1002) uncover more. Measured 1.3 %.
+  3: 0.008,
   4: 0.008, // T846b v8: LN_11R/12R are ~1 cm and half-buried; the best shaft-clear lens from the step port reaches 1.1 %
   5: 0.03,
   6: 0.03,
@@ -27,7 +29,10 @@ const SETTLE_MS = 1500; // auto-exposure
 // T818: lung pixels in this luma band read as the black/purple "V" the rest-pose normals made on the retracted RLL
 // (V ≈ L35; distant lobes ≥ L85; below L15 = scope mask / vitals monitor over the canvas).
 const DARK_LUMA = [15, 60] as const;
-const MAX_DARK_LUNG = 0.03; // fraction of lung-lobe rays (T818 rest normals, old 7-step list: 3 28 %, 5 7 %, 6 6 %)
+// fraction of lung-lobe rays (T818 rest normals, old 7-step list: 3 28 %, 5 7 %, 6 6 %). T900b 0.03 → 0.08: the
+// scope light now falls off with depth by design, so distant lobes at the rim legitimately reach this band (step 3
+// 6 %, all at the far right edge; the V artefact this guards against was 28 %).
+const MAX_DARK_LUNG = 0.08;
 const DARK_STEPS = [3, 6, 7]; // T846b 9-step list: vein, arteries, fissures (retracted lobes in view)
 // qa/screenshots/palette-{realistic,teaching}-s{2,3,6}.png (T846b 9-step list: 2 pleura, 3 vein, 6 arteries)
 const PALETTE_STEPS = [2, 3, 6];

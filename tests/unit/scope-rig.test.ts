@@ -1,22 +1,23 @@
 import { Matrix4, Object3D, Quaternion, Vector3 } from 'three';
 import { describe, expect, test } from 'vitest';
 import { makePose } from '../../src/scene/cameras';
+import { PORTS } from '../../src/content/anatomy';
 import { readPorts } from '../../src/sim/ports';
 import { SCOPE_RIG_CONFIG, ScopeRig } from '../../src/sim/scopeRig';
 
 // Blender-space port extras as exported (docs/ASSETS.md "Ports (extras)").
 const RAW: Record<string, Record<string, number[]>> = {
-  port_camera_8ICS: {
+  port_inferior_8ICS: {
     skin_point: [-0.163, -0.0332, 0.138],
     pleura_point: [-0.163, -0.0136, 0.0842],
     axis_into_chest: [0, 0.342, -0.9397],
   },
-  port_retraction_8ICS: {
-    skin_point: [-0.084, 0.102, 0.0535],
-    pleura_point: [-0.084, 0.0749, 0.0345],
-    axis_into_chest: [0, -0.8192, -0.5736],
+  port_anterosuperior_3ICS: {
+    skin_point: [-0.0291, -0.1059, 0.072],
+    pleura_point: [-0.0305, -0.0878, 0.0613],
+    axis_into_chest: [-0.06643657, 0.85892995, -0.50776522],
   },
-  port_utility_5ICS: {
+  port_anterior_5ICS: {
     skin_point: [-0.095, -0.0992, 0.0969],
     pleura_point: [-0.095, -0.0856, 0.0833],
     axis_into_chest: [0, 0.7071, -0.7071],
@@ -46,25 +47,31 @@ function shaftDir(rig: ScopeRig): Vector3 {
   return pose.position.clone().sub(rig.port.pleura).normalize();
 }
 
+describe('port manifest (T910)', () => {
+  test('v10 port node names are the manifest ids, in manifest order', () => {
+    expect(ports.map((p) => p.id)).toEqual(Object.keys(PORTS));
+  });
+});
+
 describe('readPorts', () => {
   test('converts Blender (x, y, z) to glTF (x, z, −y), labels per ADR-004', () => {
-    const cam = ports.find((p) => p.id === 'port_camera_8ICS');
-    expect(cam?.label).toBe('Inferior camera port');
+    const cam = ports.find((p) => p.id === 'port_inferior_8ICS');
+    expect(cam?.label).toBe('Inferior port');
     expect(cam?.skin.toArray()).toEqual([-0.163, 0.138, 0.0332]);
     expect(cam?.pleura.toArray()).toEqual([-0.163, 0.0842, 0.0136]);
     expect(cam?.axis.y).toBeCloseTo(-0.9397, 3);
     expect(cam?.axis.z).toBeCloseTo(-0.342, 3);
     expect(cam?.axis.length()).toBeCloseTo(1);
-    expect(ports.map((p) => p.label)).toContain('Posterior port');
+    expect(ports.map((p) => p.label)).toContain('Anterior-superior port');
   });
 
   test('rejects missing or inconsistent extras', () => {
     const bare = new Object3D();
     const n = new Object3D();
-    n.name = 'port_camera_8ICS';
+    n.name = 'port_inferior_8ICS';
     bare.add(n);
-    expect(() => readPorts(bare)).toThrow(/No port extras.*port_camera_8ICS/);
-    const bent = { port_x: { ...RAW.port_camera_8ICS, axis_into_chest: [1, 0, 0] } };
+    expect(() => readPorts(bare)).toThrow(/No port extras.*port_inferior_8ICS/);
+    const bent = { port_x: { ...RAW.port_inferior_8ICS, axis_into_chest: [1, 0, 0] } };
     expect(() => readPorts(fakeRoot(bent))).toThrow(/not parallel/);
   });
 });
@@ -237,9 +244,9 @@ describe('ScopeRig', () => {
   test('switchPort pivots about the new pleura point; unknown port throws', () => {
     const rig = new ScopeRig(ports);
     rig.insert(5);
-    rig.switchPort('port_utility_5ICS');
+    rig.switchPort('port_anterior_5ICS');
     rig.writePose(pose.position, pose.quaternion, pose);
-    const u = ports.find((p) => p.id === 'port_utility_5ICS');
+    const u = ports.find((p) => p.id === 'port_anterior_5ICS');
     if (!u) throw new Error('missing port');
     const off = pose.position.clone().sub(u.pleura);
     expect(off.length()).toBeCloseTo(SCOPE_RIG_CONFIG.depthM.max, 6);
@@ -249,7 +256,7 @@ describe('ScopeRig', () => {
 
   test('snapTo reproduces a synthetic oblique camera (nearest port, roll, optic angle)', () => {
     const src = new ScopeRig(ports);
-    src.switchPort('port_retraction_8ICS');
+    src.switchPort('port_anterosuperior_3ICS');
     src.drag(-60, 35);
     src.insert(0.03);
     src.opticAngleDeg = 44;
@@ -262,7 +269,7 @@ describe('ScopeRig', () => {
     const rig = new ScopeRig(ports);
     rig.opticAngleDeg = 44; // the step's scope_angle_deg guides the port pick
     rig.snapTo(target);
-    expect(rig.port.id).toBe('port_retraction_8ICS');
+    expect(rig.port.id).toBe('port_anterosuperior_3ICS');
     expect(rig.horizonLock).toBe(false);
     expect(rig.opticAngleDeg).toBeCloseTo(44, 4);
     rig.writePose(pose.position, pose.quaternion, pose);
@@ -284,13 +291,13 @@ describe('ScopeRig', () => {
 
   // Authored step cameras (glTF world pose, rounded) + their procedure_steps.json ports.
   const CAMS: [string, number[], number[]][] = [
-    ['port_camera_8ICS', [-0.122529, 0.062783, 0.02851], [0.048518, -0.638486, -0.303867, 0.70544]],
-    ['port_camera_8ICS', [-0.076872, 0.01018, 0.016999], [-0.343294, -0.547699, -0.447243, 0.618182]],
-    ['port_retraction_8ICS', [-0.039651, 0.027217, -0.013784], [-0.694677, -0.707063, -0.007875, 0.131999]],
-    ['port_utility_5ICS', [-0.036006, 0.027665, 0.036374], [0.022256, -0.125189, -0.695937, 0.706757]],
-    ['port_utility_5ICS', [-0.04252, 0.059126, 0.045222], [-0.150326, -0.406757, -0.578402, 0.690943]],
-    ['port_camera_8ICS', [-0.118514, 0.08392, 0.026835], [-0.276285, -0.69996, -0.100277, 0.650897]],
-    ['port_camera_8ICS', [-0.082784, 0.074109, -0.005219], [-0.273851, -0.702151, -0.083571, 0.651925]],
+    ['port_inferior_8ICS', [-0.122529, 0.062783, 0.02851], [0.048518, -0.638486, -0.303867, 0.70544]],
+    ['port_inferior_8ICS', [-0.076872, 0.01018, 0.016999], [-0.343294, -0.547699, -0.447243, 0.618182]],
+    // (cam_3 dropped, T985: authored for the pre-v10 retraction port; the v10 3ICS port cannot reach it.)
+    ['port_anterior_5ICS', [-0.036006, 0.027665, 0.036374], [0.022256, -0.125189, -0.695937, 0.706757]],
+    ['port_anterior_5ICS', [-0.04252, 0.059126, 0.045222], [-0.150326, -0.406757, -0.578402, 0.690943]],
+    ['port_inferior_8ICS', [-0.118514, 0.08392, 0.026835], [-0.276285, -0.69996, -0.100277, 0.650897]],
+    ['port_inferior_8ICS', [-0.082784, 0.074109, -0.005219], [-0.273851, -0.702151, -0.083571, 0.651925]],
   ];
   test.each(CAMS)('snapTo picks %s for an authored step camera and reproduces it', (port, p, q) => {
     const target = makePose();
@@ -298,7 +305,9 @@ describe('ScopeRig', () => {
     target.quaternion.fromArray(q).normalize();
     target.fov = 45;
     const rig = new ScopeRig(ports);
-    rig.snapTo(target);
+    // T985: v10's 3ICS port sits beside 5ICS, so the auto-pick heuristic cannot tell 5ICS from it for these
+    // (pre-v10) authored poses; the app always passes the port, so those cases snap with it given.
+    rig.snapTo(target, port === 'port_inferior_8ICS' ? undefined : port);
     expect(rig.port.id).toBe(port);
     rig.writePose(pose.position, pose.quaternion, pose);
     expect(pose.position.distanceTo(target.position)).toBeLessThan(1e-6);

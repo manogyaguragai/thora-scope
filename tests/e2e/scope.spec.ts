@@ -42,7 +42,7 @@ test('scope controls: drag, wheel, Z/X, H, +/-, P, V, R (Hands only)', async ({ 
   const cy = vp.height / 2;
 
   const s0 = await read(page);
-  expect(s0.port).toBe('port_camera_8ICS');
+  expect(s0.port).toBe('port_inferior_8ICS');
   expect(s0.lock).toBe(true); // T816: the authored step view, levelled (H brings back its roll)
 
   // Left-drag pivots about the fulcrum: view turns, lens stays `depth` past the pleura point.
@@ -64,7 +64,7 @@ test('scope controls: drag, wheel, Z/X, H, +/-, P, V, R (Hands only)', async ({ 
   expect((await read(page)).lock).toBe(false);
   await page.keyboard.press('KeyH');
   expect((await read(page)).lock).toBe(true);
-  await expect(page.locator('.port-chip[data-port=port_camera_8ICS]')).toContainText('level');
+  await expect(page.locator('.port-chip[data-port=port_inferior_8ICS]')).toContainText('level');
 
   await page.keyboard.press('Equal');
   const zoomed = await read(page);
@@ -75,7 +75,7 @@ test('scope controls: drag, wheel, Z/X, H, +/-, P, V, R (Hands only)', async ({ 
   const moved = await read(page);
   expect(moved.port).not.toBe(s0.port);
   await expect(page.locator(`.port-chip[data-port=${moved.port}]`)).toContainText('Scope');
-  await expect(page.locator('.port-chip[data-port=port_camera_8ICS]')).toContainText('—');
+  await expect(page.locator('.port-chip[data-port=port_inferior_8ICS]')).toContainText('—');
 
   // V: back to the authored step-1 view.
   await page.keyboard.press('KeyV');
@@ -86,7 +86,7 @@ test('scope controls: drag, wheel, Z/X, H, +/-, P, V, R (Hands only)', async ({ 
 
   await page.keyboard.press('KeyR');
   const reset = await read(page);
-  expect(reset).toMatchObject({ port: 'port_camera_8ICS', zoom: 1, lock: true });
+  expect(reset).toMatchObject({ port: 'port_inferior_8ICS', zoom: 1, lock: true });
 
   // Another tool: scope keys and drag no longer move the scope.
   await page.keyboard.press('Digit2');

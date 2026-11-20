@@ -5,6 +5,7 @@ import { config } from '../core/config';
 import { TARGET_BY_ID, type ToolId } from '../content/targets';
 import { SLOTS } from './hotbar';
 import { type FireCheck, type PointLike, type PortOccupancy } from './portOccupancy';
+import { gateMet, type DissectionProgress } from './practiceGates';
 import {
   loadPracticeActions,
   type ActionKind,
@@ -25,6 +26,10 @@ export interface PracticeAttempt {
   readonly kind: ActionKind;
   /** Live target point for the stapler angle check (morphs move structures). */
   readonly point?: PointLike;
+  /** T972: articulated stapler jaw direction (world); when set the angle check measures the jaws, not the shaft. */
+  readonly jawDir?: PointLike;
+  /** T987b: live target axis the jaws are judged against (wireM4's fire check); default = targets.ts. */
+  readonly axis?: PointLike;
 }
 
 export type PracticeErrorKind =
@@ -51,6 +56,8 @@ export type PracticeEvent =
   | { readonly type: 'start'; readonly t: number }
   /** One target of a multi-target action done. */
   | { readonly type: 'progress'; readonly t: number; readonly actionId: string; readonly target: string }
+  /** T1003: work toward a state-completed (`doneWhen`) action: accepted, completes nothing by itself. */
+  | { readonly type: 'assist'; readonly t: number; readonly actionId: string; readonly target: string | null }
   /** Action complete; `result` is the state-change request (morph state, divide, hide/show, flags …). */
   | {
       readonly type: 'action';
@@ -169,16 +176,29 @@ export class PracticeEngine {
     let early: PracticeAction | null = null;
     let badTarget: PracticeAction | null = null;
     let badTool: PracticeAction | null = null;
+    let assist: PracticeAction | null = null;
     for (const a of this.actions) {
+      if (a.doneWhen !== undefined) {
+        // T1003: state-completed: the click is part of the work (free once the action is open), never its completion.
+        const open = this.isAvailable(a);
+        for (const u of this.uses.get(a.id) ?? []) {
+          const toolOk = this.toolOk(a, u, at);
+          const targetOk = u.targets.length === 0 || (at.target !== null && u.targets.includes(at.target));
+          if (toolOk && targetOk) {
+            if (!open && !this.done.has(a.id)) early ??= a;
+            else if (this.portOk(a, at)) assist ??= a;
+            else badPort ??= a;
+          } else if (open && toolOk) badTarget ??= a;
+          else if (open && targetOk && u.targets.length > 0) badTool ??= a;
+        }
+        continue;
+      }
       if (this.done.has(a.id)) continue;
       const avail = this.isAvailable(a);
-      const portOk = a.port.allowed.length === 0 || (at.port !== null && a.port.allowed.includes(at.port));
+      const portOk = this.portOk(a, at);
       const uses = this.uses.get(a.id) ?? [];
       for (const [i, u] of uses.entries()) {
-        const toolOk =
-          a.action === at.kind &&
-          u.tool === at.tool &&
-          (u.subOption === null || u.subOption === at.subOption);
+        const toolOk = this.toolOk(a, u, at);
         const targetOk =
           u.targets.length === 0 ||
           (at.target !== null &&
@@ -202,6 +222,14 @@ export class PracticeEngine {
         fire === 'poor-angle' ? 'poor-angle' : fire === 'wrong-tool' ? 'wrong-tool' : 'wrong-port';
       return this.error(error, a.id, at, fire);
     }
+    if (assist) {
+      const fire = this.fireCheck(at);
+      if (fire === 'ok')
+        return this.emit({ type: 'assist', t: this.elapsed(), actionId: assist.id, target: at.target });
+      const error: PracticeErrorKind =
+        fire === 'poor-angle' ? 'poor-angle' : fire === 'wrong-tool' ? 'wrong-tool' : 'wrong-port';
+      return this.error(error, assist.id, at, fire);
+    }
     if (badPort) return this.error('wrong-port', badPort.id, at);
     if (early) return this.error('wrong-order', early.id, at);
     if (badTarget) return this.error('wrong-target', badTarget.id, at);
@@ -209,15 +237,55 @@ export class PracticeEngine {
     return this.error('unexpected', null, at);
   }
 
+  /**
+   * T1003 (§B4): complete every open `doneWhen` action whose gate holds for the dissection state `d` (cascading:
+   * one completion may open the next, already met). Event time (the wiring calls it when the state changed).
+   * Returns the number completed.
+   */
+  observe(d: DissectionProgress): number {
+    let n = 0;
+    for (let again = true; again;) {
+      again = false;
+      for (const a of this.actions)
+        if (a.doneWhen !== undefined && this.isAvailable(a) && gateMet(a.doneWhen, d)) {
+          this.accept(a, 0, null);
+          again = true;
+          n++;
+        }
+    }
+    return n;
+  }
+
+  private portOk(a: PracticeAction, at: PracticeAttempt): boolean {
+    return a.port.allowed.length === 0 || (at.port !== null && a.port.allowed.includes(at.port));
+  }
+
+  /** Kind, tool and sub-option of attempt `at` fit use `u` of `a`. */
+  private toolOk(a: PracticeAction, u: Use, at: PracticeAttempt): boolean {
+    return (
+      a.action === at.kind && u.tool === at.tool && (u.subOption === null || u.subOption === at.subOption)
+    );
+  }
+
   private isAvailable(a: PracticeAction): boolean {
-    return !this.done.has(a.id) && a.prerequisites.every((p) => this.done.has(p));
+    if (this.done.has(a.id)) return false;
+    for (const p of a.prerequisites) if (!this.done.has(p)) return false; // no closure: observe() polls this
+    return true;
   }
 
   /** Port occupancy / approach angle for instruments acting on a known target; hands and context actions pass. */
   private fireCheck(at: PracticeAttempt): FireCheck {
     if (!INSTRUMENTS.has(at.tool) || at.target === null || at.port === null) return 'ok';
     if (!TARGET_BY_ID.has(at.target)) return 'ok';
-    return this.occupancy.canFire(at.tool as ToolId, at.target, at.port, at.subOption, at.point);
+    return this.occupancy.canFire(
+      at.tool as ToolId,
+      at.target,
+      at.port,
+      at.subOption,
+      at.point,
+      at.jawDir,
+      at.axis,
+    );
   }
 
   private accept(a: PracticeAction, useIdx: number, target: string | null): PracticeEvent {

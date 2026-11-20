@@ -73,3 +73,11 @@ Median of a 32×32 patch (8×8 for nerve) centred at (x, y), sRGB as displayed. 
 - **Noise / sharpness:** very little visible grain (high-pass residual ≈0.7 levels); image is soft, compression-smoothed with mild blocking. Use a near-zero grain plus slight softness rather than sensor noise. Chromatic aberration not discernible beyond compression fringing.
 - **Resolution:** screenshots 1920×1080, but the content looks upscaled from SD (5:4 aspect consistent with 720×576 PAL source).
 - **Lens fog / water:** 06:46 shows the underwater stump test: low contrast, orange-pink haze, blur.
+
+## Hilum slice 2026-11-19
+Sampled in place (never copied) from `~/Desktop/thorascope-reference-video/thorascope-reference-video/` for T901
+(vein material). Patch means of the vein wall, lit and graded on screen, so the material colour sits darker.
+- "003 Real Surgical Reference … fired" frame01045: middle lobe vein / hilar wall beside the stapler `#722E4D`, `#85455D`; lit side `#A3657B` (dull maroon with a blue-grey cast).
+- "002 Real Surgical Reference … vein anatomy" frame00393: vein trunk under blood film `#C53A52`, `#CF5A6B` (red cast of the grade + blood; colour not used, shows the wall is thin and dull, not glossy).
+- "001 LapSim Ref … peanut" frame00504: superior vein `#5D4246`, `#725255`, shadow `#3E2C2D`; fat `#A5785E` (soft, no hard-edged blotches).
+- Result (T901, realistic palette `vein #4c3a44`): rendered vein mid-tone in the step-3 scope view ≈ `#713A50` (was `#70375E`, violet). Surgeon to confirm vein colour.

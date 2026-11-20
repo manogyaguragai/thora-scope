@@ -1,5 +1,6 @@
 // Click-to-label content (§6.5). Keyed by glTF NODE name (§7.2 + the v7/v8 manifest names, src/content/anatomy.json).
 // Own wording, paraphrased. Layer groups live in src/ui/layersPanel.ts (manifest `group`).
+import { PORTS } from './anatomy';
 import { dangerLevel } from './targets';
 
 export interface StructureLabel {
@@ -177,6 +178,12 @@ const ENTRIES: Entry[] = [
     'Pericardium',
     'Fibrous sac around the heart; the medial wall of the field. Avoid burning it.',
   ],
+  // T985 (Q24): the drawn mediastinal surface; hits near the pericardium / SVC / phrenic nerve name those instead.
+  [
+    'mediastinal_surface',
+    'Pericardial fat',
+    'Fat lying on the pericardium at the medial edge of the field; the nerve and big veins run close by.',
+  ],
   // Chest wall
   ['skin', 'Skin', 'Outermost layer of the chest wall.'],
   ['subcutaneous_fat', 'Subcutaneous fat', 'Fat layer just under the skin.'],
@@ -195,18 +202,6 @@ const ENTRIES: Entry[] = [
   ['clavicula_left', 'Left clavicle', 'Left collarbone.'],
   ['clavicula_right', 'Right clavicle', 'Right collarbone.'],
   ['costal_cartilages', 'Costal cartilages', 'Cartilage joining the front ends of the ribs to the sternum.'],
-  // Ports
-  ['port_camera_8ICS', 'Inferior camera port', 'Thoracoscope entry, just behind the anterior axillary line.'],
-  [
-    'port_utility_5ICS',
-    'Anterior access incision (5th intercostal space)',
-    'Main working incision at the front; the lobe comes out here.',
-  ],
-  [
-    'port_retraction_8ICS',
-    'Posterior port',
-    'Extra port, often used for a retractor or a second instrument.',
-  ],
 ];
 
 const RIB_RE = /^rib_([RL])(\d+)$/;
@@ -244,6 +239,14 @@ function ribEntries(): Entry[] {
   return out;
 }
 ENTRIES.push(...ribEntries());
+
+/** Port tooltip descriptions by port id; names come from the manifest (src/content/anatomy.json `ports`, T910). */
+const PORT_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  port_inferior_8ICS: 'Thoracoscope entry, just behind the anterior axillary line.',
+  port_anterior_5ICS: 'Main working incision at the front; the lobe comes out here.',
+  port_anterosuperior_3ICS: 'Extra port, often used for a retractor or a second instrument.',
+};
+for (const [id, p] of Object.entries(PORTS)) ENTRIES.push([id, p.label, PORT_DESCRIPTIONS[id] ?? p.role]);
 
 export const STRUCTURE_LABELS: Readonly<Record<string, StructureLabel>> = Object.freeze(
   Object.fromEntries(

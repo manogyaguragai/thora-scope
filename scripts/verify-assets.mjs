@@ -1,7 +1,8 @@
-// Contract check: optimised glb vs its sources (v3 scene minus the dropped nodes, plus every hilum-model node;
-// same-name model nodes replace v3 ones) and vs src/content/anatomy.json (every manifest structure + morph key).
+// Contract check: optimised glb vs its sources (base snapshot minus the dropped nodes, plus every hilum-model node;
+// same-name model nodes replace base ones) and vs src/content/anatomy.json (T983: the v10 `nodes` set, morph keys per
+// node, port + centreline extras, custom attributes, no old port id, no embedded model textures).
 // Exit 1 on any mismatch.
-// Usage: node scripts/verify-assets.mjs <v3.glb> <model.glb> <opt.glb> [--drop a,b,…] [--md docs/ASSETS.md]
+// Usage: node scripts/verify-assets.mjs <base.glb> <model.glb> <opt.glb> [--drop a,b,…] [--md docs/ASSETS.md]
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,12 +24,15 @@ const dropped = new Set((flag('--drop') ?? '').split(',').filter(Boolean));
 const [srcPath, modelPath, optPath] = args;
 if (!srcPath || !modelPath || !optPath) {
   console.error(
-    'Usage: node scripts/verify-assets.mjs <v3.glb> <model.glb> <opt.glb> [--drop a,b,…] [--md docs/ASSETS.md]',
+    'Usage: node scripts/verify-assets.mjs <base.glb> <model.glb> <opt.glb> [--drop a,b,…] [--md docs/ASSETS.md]',
   );
   process.exit(2);
 }
 const BOUNDS_TOL_M = 5e-4; // 0.5 mm: quantisation error allowed on world-space AABBs (base + each morph)
 const NUM_TOL = 1e-6; // camera params
+const OLD_PORTS = ['port_utility_5ICS', 'port_camera_8ICS', 'port_retraction_8ICS']; // pre-v10 ids (never shipped again)
+const PORT_EXTRAS = ['skin_point', 'pleura_point', 'axis_into_chest', 'inner_diameter_mm'];
+const LINES = 1;
 
 await MeshoptDecoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({
@@ -64,6 +68,21 @@ function worldBounds(node, targetIdx) {
   return [...min, ...max];
 }
 
+function chain(node, prim) {
+  const m = node.getWorldMatrix();
+  const pos = prim.getAttribute('POSITION');
+  // Indexed edge list a-b, b-c, …: first vertex then every edge end; else the vertex buffer order.
+  const ind = prim.getIndices()?.getArray();
+  const order = ind ? [...ind].filter((_, k) => k === 0 || k % 2 === 1) : [...Array(pos.getCount()).keys()];
+  const seq = [];
+  const p = [0, 0, 0];
+  for (const i of order) {
+    pos.getElement(i, p);
+    for (let k = 0; k < 3; k++) seq.push(m[k] * p[0] + m[4 + k] * p[1] + m[8 + k] * p[2] + m[12 + k]);
+  }
+  return seq;
+}
+
 async function summarize(path) {
   const doc = await io.read(path);
   const root = doc.getRoot();
@@ -75,17 +94,38 @@ async function summarize(path) {
     let morphs = null;
     let bounds = null;
     let nodeTris = 0;
+    let prims = null;
     if (mesh) {
+      prims = mesh.listPrimitives().map((pr) => ({
+        mode: pr.getMode(),
+        semantics: pr.listSemantics(),
+        custom: Object.fromEntries(
+          pr
+            .listSemantics()
+            .filter((k) => k.startsWith('_'))
+            .map((k) => {
+              const a = pr.getAttribute(k);
+              return [
+                k,
+                { type: a.getComponentType(), min: a.getMin([]), max: a.getMax([]), n: a.getCount() },
+              ];
+            }),
+        ),
+        // Vertex order of a LINES chain (centrelines: first vertex = heart end), world space.
+        chain: pr.getMode() === LINES ? chain(n, pr) : null,
+      }));
       const names = mesh.getExtras()?.targetNames ?? [];
       morphs = new Map(names.map((name, i) => [name, i]));
       bounds = { base: worldBounds(n, -1) };
       for (const [name, i] of morphs) bounds[name] = worldBounds(n, i);
       for (const prim of mesh.listPrimitives())
-        nodeTris += (prim.getIndices()?.getCount() ?? prim.getAttribute('POSITION').getCount()) / 3;
+        if (prim.getMode() === 4)
+          nodeTris += (prim.getIndices()?.getCount() ?? prim.getAttribute('POSITION').getCount()) / 3;
       tris += nodeTris;
     }
     nodes.set(n.getName(), {
       tris: nodeTris,
+      prims,
       extras: n.getExtras(),
       morphs,
       nTargets: mesh?.listPrimitives()[0]?.listTargets().length ?? 0,
@@ -109,7 +149,7 @@ async function summarize(path) {
   return { count: root.listNodes().length, nodes, tris, textures, extensions };
 }
 
-const v3 = await summarize(srcPath);
+const v3 = await summarize(srcPath); // base snapshot
 const model = await summarize(modelPath);
 const anatomy = JSON.parse(
   readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../src/content/anatomy.json'), 'utf8'),
@@ -140,18 +180,65 @@ for (const name of Object.keys(anatomy.structures))
   if (!opt.nodes.has(name)) err(`manifest structure missing: ${name}`);
 for (const name of anatomy.referenceCameras ?? [])
   if (!opt.nodes.get(name)?.camera) err(`reference camera missing: ${name}`);
-const manifestKeys = [...anatomy.morphs].sort();
+// v10 node set = manifest `nodes` (roles), exactly; morph keys per node = the shared six or the node's own `morphs`.
+const manifestNodes = Object.keys(anatomy.nodes ?? {}).filter((k) => !k.startsWith('$'));
+const roleOf = (n) => anatomy.nodes[n]?.role;
+if (!isDeepStrictEqual([...model.nodes.keys()].sort(), [...manifestNodes].sort()))
+  err(`model node set ≠ manifest nodes (${model.nodes.size} vs ${manifestNodes.length})`);
+for (const name of manifestNodes) if (!opt.nodes.has(name)) err(`manifest node missing: ${name}`);
+const allMorphs = new Set();
 for (const name of model.nodes.keys()) {
   const m = opt.nodes.get(name)?.morphs;
-  if (m?.size && !isDeepStrictEqual([...m.keys()].sort(), manifestKeys))
-    err(`morph keys on ${name} ≠ manifest morphs`);
+  if (!m?.size) continue;
+  for (const k of m.keys()) allMorphs.add(k);
+  const want = [...(anatomy.nodes[name]?.morphs ?? anatomy.morphs)].sort();
+  if (!isDeepStrictEqual([...m.keys()].sort(), want)) err(`morph keys on ${name} ≠ manifest [${want}]`);
+}
+const wantMorphs = new Set([
+  ...anatomy.morphs,
+  ...manifestNodes.flatMap((n) => anatomy.nodes[n].morphs ?? []),
+]);
+if (!isDeepStrictEqual([...allMorphs].sort(), [...wantMorphs].sort()))
+  err(`model morph names [${[...allMorphs]}] ≠ manifest [${[...wantMorphs]}]`);
+for (const old of OLD_PORTS)
+  if (opt.nodes.has(old) || anatomy.ports?.[old]) err(`old port id present: ${old}`);
+for (const id of Object.keys(anatomy.ports ?? {}).filter((k) => !k.startsWith('$'))) {
+  const ex = opt.nodes.get(id)?.extras ?? {};
+  if (roleOf(id) !== 'port') err(`manifest port ${id} has no port role`);
+  for (const k of PORT_EXTRAS) if (ex[k] === undefined) err(`port ${id}: extras.${k} missing`);
+  for (const k of PORT_EXTRAS.slice(0, 3))
+    if (!(Array.isArray(ex[k]) && ex[k].length === 3)) err(`port ${id}: extras.${k} not a 3-vector`);
+}
+const CHAIN_TOL_M = 1e-4; // 0.1 mm: centreline vertex positions in source order after reorder + quantize
+for (const name of manifestNodes.filter((n) => roleOf(n) === 'centreline')) {
+  const a = model.nodes.get(name);
+  const b = opt.nodes.get(name);
+  if (!b?.prims?.length || !b.prims.every((p) => p.mode === LINES)) {
+    err(`centreline ${name}: not a LINES mesh`);
+    continue;
+  }
+  if (!Array.isArray(b.extras?.radius_mm)) err(`centreline ${name}: extras.radius_mm missing`);
+  if (a && !near(a.prims[0].chain, b.prims[0].chain, CHAIN_TOL_M))
+    err(`centreline ${name}: vertex order/positions drift`);
+}
+for (const name of manifestNodes) {
+  const want = anatomy.nodes[name].attributes ?? [];
+  const a = model.nodes.get(name);
+  const b = opt.nodes.get(name);
+  for (const k of want) {
+    const sa = a?.prims?.[0]?.custom[k];
+    const sb = b?.prims?.[0]?.custom[k];
+    if (!sb) err(`attribute ${k} missing on ${name}`);
+    else if (sa && !isDeepStrictEqual(sa, sb)) err(`attribute ${k} altered on ${name}`);
+  }
 }
 
 let morphChecks = 0;
 for (const [name, a] of src.nodes) {
   const b = opt.nodes.get(name);
   if (!b) continue;
-  if (!isDeepStrictEqual(a.extras, b.extras)) err(`extras differ: ${name}`);
+  // JSON-normalised (glTF JSON has no -0: a source -0 reads back as 0).
+  if (JSON.stringify(a.extras) !== JSON.stringify(b.extras)) err(`extras differ: ${name}`);
   if (!!a.morphs !== !!b.morphs) err(`mesh presence differs: ${name}`);
   if (a.morphs && b.morphs) {
     const an = [...a.morphs.keys()].sort();
@@ -175,9 +262,11 @@ for (const [name, a] of src.nodes) {
     if (!near(world, wb, NUM_TOL)) err(`camera transform differs: ${name}`);
   }
 }
-// Textures of dropped meshes are pruned, so the merged file may hold fewer than its sources (never more).
-if (opt.textures.length > src.textures.length)
-  err(`texture count ${src.textures.length} → ${opt.textures.length}`);
+// Model textures are stripped (tier packs, T984): the merged file holds the base KTX2 images only.
+if (opt.textures.length > v3.textures.length)
+  err(`texture count ${v3.textures.length} → ${opt.textures.length}`);
+if (opt.textures.some((t) => t.mime !== 'image/ktx2'))
+  err('non-KTX2 texture in the output (model PNGs not stripped)');
 
 // --- Report
 const srcBytes = statSync(srcPath).size + statSync(modelPath).size;
@@ -217,15 +306,15 @@ if (mdPath) {
 
 Generated by \`npm run assets:optimize\` (\`scripts/optimize-assets.mjs\` → \`scripts/verify-assets.mjs\`). Do not hand-edit.
 
-| Metric | Sources (v3 + ${anatomy.version}) | \`public/models/thorax_sim.opt.glb\` |
+| Metric | Sources (base + ${anatomy.version}) | \`public/models/thorax_sim.opt.glb\` |
 |---|---|---|
 ${rows.map((r) => `| ${r.join(' | ')} |`).join('\n')}
 
-Merge (manifest \`src/content/anatomy.json\`, ${anatomy.version}): \`${basename(srcPath)}\` minus ${dropped.size} removed / manifest-structure nodes and the same-name v3 nodes, plus all ${model.count} \`${basename(modelPath)}\` nodes at the scene root, identity transforms (docs/MODEL_INTEGRATION.md). Reference camera(s) ${(anatomy.referenceCameras ?? []).join(', ')} kept as non-step cameras. Source triangles = the kept nodes only.
+Merge (manifest \`src/content/anatomy.json\`, ${anatomy.version}): \`${basename(srcPath)}\` minus the same-name base nodes (+ ${dropped.size} \`removedFromBase\` names), plus all ${model.count} \`${basename(modelPath)}\` nodes at the scene root, identity transforms (docs/MODEL_INTEGRATION.md). Reference camera(s) ${(anatomy.referenceCameras ?? []).join(', ')} kept as non-step cameras. Source triangles = the kept nodes only.
 
-Verify: **${result}** — identical node-name set (${opt.count}), node extras deep-equal (incl. port \`skin_point\`/\`pleura_point\`/\`axis_into_chest\`), camera params + transforms equal, morph target names per mesh equal (by name), ${morphChecks} world-space AABB checks of base pose and each morph at full influence within ${BOUNDS_TOL_M * 1000} mm.
+Verify: **${result}** — identical node-name set (${opt.count}; v10 set = manifest \`nodes\`, no old port id), node extras deep-equal (port \`skin_point\`/\`pleura_point\`/\`axis_into_chest\`/\`inner_diameter_mm\` present, centreline \`radius_mm\`), centreline vertex order kept, \`_VEIN_SHOW\`/\`_THICK\` unaltered, ${allMorphs.size} morph names per manifest, camera params + transforms equal, morph target names per mesh equal (by name), ${morphChecks} world-space AABB checks of base pose and each morph at full influence within ${BOUNDS_TOL_M * 1000} mm.
 
-Pipeline: dedup (unique names kept) → prune (leaves, extras, attributes, flat textures kept) → weld → WebP→PNG, normals capped 512 → KTX2 (UASTC normals, ETC1S colour/roughness, mipmapped) → meshopt (reorder, quantize incl. morph deltas, EXT_meshopt_compression) → Draco removed. No simplification. See ADR-006.
+Pipeline (T983): base snapshot trimmed (\`trimFromBase\`) and merged as is (no re-quantisation, KTX2 images untouched); model: embedded PNG textures stripped (tier packs, T984) → prune → meshopt reorder → quantize (position 14, normal/tangent 8, UV 12 bits incl. morph deltas; \`_\` attributes stay float) → pickOnly meshes lose their (never drawn) normals → EXT_meshopt_compression (filter: octahedral normals). No simplification. See ADR-006.
 
 Loader notes: mesh nodes carry the KHR_mesh_quantization dequantisation in their local matrix, so mesh-node TRS differs from the source (world-space geometry does not); use port \`extras\`, not port node transforms. Decoders: \`public/decoders/basis_transcoder.{js,wasm}\` (KTX2Loader); meshopt decoder is bundled from \`three/examples/jsm/libs/meshopt_decoder.module.js\`; no Draco decoder needed.
 

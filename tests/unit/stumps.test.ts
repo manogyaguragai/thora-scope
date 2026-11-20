@@ -12,7 +12,6 @@ import {
   getStumps,
   stumpPairs,
 } from '../../src/scene/stumps';
-import { STUMPS } from '../../src/scene/stumps.config';
 
 const R_PARENT = 0.005;
 const R_BRANCH = 0.002;
@@ -149,7 +148,7 @@ describe('T841 two-stump split', () => {
     expect(max).toBeLessThan(0.036);
   });
 
-  it('splits a segment into proximal + distal pieces; division hides the proximal one and shows both caps', () => {
+  it('splits a segment into proximal + distal pieces; a hidden (divided) chain vein shows the distal piece + both caps', () => {
     const root = new Group();
     const mat = new MeshStandardMaterial();
     const tree = new Mesh(parentGeom(), mat);
@@ -164,8 +163,10 @@ describe('T841 two-stump split', () => {
     if (!sp) return;
     const tris = (m: Mesh): number => (m.geometry.index?.count ?? 0) / 3;
     expect(tris(sp.proximal) + tris(sp.distal)).toBe(tris(seg));
-    expect(seg.layers.isEnabled(0)).toBe(false); // the logical mesh no longer draws itself
-    expect(seg.layers.isEnabled(STUMPS.split.layer)).toBe(true);
+    // T923: middle_lobe_vein is a chain vein (manifest `centreline`): it keeps drawing itself while shown (the
+    // vein-chain shader divides it); its pieces only stand in once visibility hides it.
+    expect(sp.chain).toBe(true);
+    expect(seg.layers.isEnabled(0)).toBe(true);
     // Proximal piece = the junction side (small x), distal = the far end.
     sp.proximal.geometry.computeBoundingBox();
     sp.distal.geometry.computeBoundingBox();
@@ -173,8 +174,8 @@ describe('T841 two-stump split', () => {
     expect(sp.distal.geometry.boundingBox?.max.x).toBeGreaterThan(0.028);
     stumps.sync();
     expect([sp.proximal.visible, sp.distal.visible, sp.cap.visible, sp.stump?.mesh.visible]).toEqual([
-      true,
-      true,
+      false,
+      false,
       false,
       false,
     ]);

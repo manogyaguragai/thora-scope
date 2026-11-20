@@ -1,8 +1,11 @@
 // Actionable targets for Practice (CONTEXT §6.4, VIDEO_STEP_MAP (d)) + the anatomy manifest's structure roles.
 // Roles (danger, divided segments, dissectable layers, nodes to clear, lobes) come from src/content/anatomy.json so a
 // v8 model with the same names is a drop-in (docs/MODEL_INTEGRATION.md). `point` / `axis` are APPROXIMATE (pending
-// clinician review): centroid + principal axis of each node's vertices in public/models/thorax_sim.opt.glb (v8, recomputed T844), at
-// the pose its action happens in (collapse_* = 1 + that step's retract key), rounded. Callers pass the live point.
+// clinician review): centroid + principal axis of each node's vertices in public/models/thorax_sim.opt.glb, at the pose
+// its action happens in (collapse_* = 1 + that step's retract key), rounded. Callers pass the live point. T987b: stapler
+// target axes recomputed from the v10 live vertices (vein/bronchus at their step pose, arteries at the PA18 pose, lobe
+// = RML → RUL centroid at step 7); points still the v8 values (they seed the stump-plan cuts, a separate data task).
+// The stapler check judges the live axis (cut / local axis, fissure-guide normal); these are its fallbacks.
 import { ANATOMY, structuresWhere as where } from './anatomy';
 
 export type ToolId =
@@ -63,9 +66,12 @@ export const TARGETS: readonly TargetDef[] = [
   // Swept aside with the peanut only (cautery here = complication, VIDEO_STEP_MAP (c) #14).
   { id: 'phrenic_nerve_right', tools: { peanut: [] }, point: [-0.0238, 0.0254, 0.0599] },
   // Step 3 vein (OLV + retract_hilum).
-  { id: 'middle_lobe_vein', tools: VESSEL, point: [-0.0375, 0.0274, 0.0137], axis: [-0.44, 0.89, 0.1] },
-  { id: 'middle_lobe_vein_V4', tools: VESSEL, point: [-0.0457, 0.0692, 0.0157], axis: [0.18, 0.98, 0.02] },
-  { id: 'middle_lobe_vein_V5', tools: VESSEL, point: [-0.0511, 0.0614, 0.0167], axis: [-0.05, 0.97, 0.24] },
+  // T912 (HILUM_SLICE_A §A2): the vascular stapler comes through the inferior port after the hand-off (owner's port
+  // roles). T972 (owner, Q4): the stapler head articulates, so the approach is checked on the jaws, not the shaft;
+  // the vein uses the default limit.
+  { id: 'middle_lobe_vein', tools: VESSEL, point: [-0.0375, 0.0274, 0.0137], axis: [-0.3, 0.92, -0.25] },
+  { id: 'middle_lobe_vein_V4', tools: VESSEL, point: [-0.0457, 0.0692, 0.0157], axis: [0.1, 0.97, -0.22] },
+  { id: 'middle_lobe_vein_V5', tools: VESSEL, point: [-0.0511, 0.0614, 0.0167], axis: [-0.1, 0.99, -0.09] },
   // Step 4 nodes (OLV + retract_hilum) and step 5 bronchus (+ retract_RML_lateral).
   { id: 'LN_11R', tools: NODE_TOOLS, point: [-0.0368, 0.029, -0.0134] },
   { id: 'LN_12R', tools: NODE_TOOLS, point: [-0.0387, 0.0347, 0.0055] },
@@ -75,33 +81,35 @@ export const TARGETS: readonly TargetDef[] = [
     id: 'middle_lobe_bronchus',
     tools: BRONCHUS,
     point: [-0.0363, 0.0401, 0.0026],
-    axis: [-0.43, 0.8, 0.42],
+    axis: [-0.55, 0.67, 0.5],
   },
   {
     id: 'middle_lobe_bronchus_B4',
     tools: BRONCHUS,
     point: [-0.0502, 0.0863, 0.0098],
-    axis: [-0.16, 0.99, 0.02],
+    axis: [-0.03, 0.99, -0.15],
   },
   {
     id: 'middle_lobe_bronchus_B5',
     tools: BRONCHUS,
     point: [-0.0578, 0.0796, 0.0144],
-    axis: [-0.43, 0.89, 0.12],
+    axis: [-0.3, 0.95, 0.06],
   },
   // Step 6 arteries (OLV + retract_hilum; the long serpentine tunnel takes the curved tip or the leader).
-  { id: 'middle_lobe_artery', tools: VESSEL, point: [-0.0387, 0.0611, -0.0115], axis: [-0.42, 0.9, -0.14] },
+  // T987: v10 trunk at the PA18 pose (PCA of the live vertices); the v8 axis was 37° off it (56° off the stump-plan cut
+  // axis), so the seated, articulated jaws failed the 45° check through the v10 anterosuperior port.
+  { id: 'middle_lobe_artery', tools: VESSEL, point: [-0.0358, 0.0575, -0.0152], axis: [-0.41, 0.78, 0.48] },
   {
     id: 'middle_lobe_artery_A4',
     tools: VESSEL,
     point: [-0.0402, 0.0793, -0.0013],
-    axis: [-0.07, 0.75, 0.66],
+    axis: [-0.42, 0.68, 0.61],
   },
   {
     id: 'middle_lobe_artery_A5',
     tools: VESSEL,
     point: [-0.0465, 0.0711, -0.002],
-    axis: [0.24, -0.5, -0.83],
+    axis: [-0.45, 0.55, 0.7],
   },
   // Lobes (OLV + retract_hilum); the middle lobe at the fissure pose (+ retract_fissure), axis = horizontal-fissure
   // normal (RML → RUL centroid).
@@ -111,7 +119,7 @@ export const TARGETS: readonly TargetDef[] = [
     id: 'lung_middle_lobe_right',
     tools: { ...RETRACT_TOOLS, stapler: ['parenchyma'] },
     point: [-0.0556, 0.0907, 0.0306],
-    axis: [0.88, -0.26, -0.4],
+    axis: [0.94, -0.12, -0.32],
   },
   // Water test over the bronchial stump: the middle lobe bronchus origin on the airway tree (step-9 pose).
   { id: 'bronchial_tree', tools: { sucker: [] }, point: [-0.0285, 0.0326, 0.0013] },

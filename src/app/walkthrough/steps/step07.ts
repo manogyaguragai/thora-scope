@@ -9,7 +9,7 @@
 // (targets.ts axis = horizontal-fissure normal: 50°/63° > 45°, "Poor stapler angle"); the camera port holds the scope
 // and the segments lie 90° off its axis. Captions say the head turns as far as it can.
 import type { WalkStep } from '../types';
-import { BR, CAM, POST, RLL, RML, UTIL } from './ports';
+import { BR, INF, ASUP, RLL, RML, ANT } from './ports';
 
 const H = { fissure: 'horizontal' } as const;
 const O = { fissure: 'oblique' } as const;
@@ -17,7 +17,7 @@ const VIEW = [BR, RML] as const;
 
 export const step07: WalkStep = {
   step: 7,
-  scopePort: CAM,
+  scopePort: INF,
   beats: [
     {
       id: 'lift',
@@ -25,7 +25,7 @@ export const step07: WalkStep = {
       act: { k: 'pose', key: 'retract_hilum', to: 0 },
       cam: { k: 'frame', subject: RML }, // T885b: framed once the lift has settled, so the lifted lobe is seen
       glow: RML,
-      say: 'The retractor in the access incision lifts the middle lobe off the hilum, opening the fissures.',
+      say: 'The retractor in the anterior port lifts the middle lobe off the hilum, opening the fissures.',
     },
     {
       id: 'guide',
@@ -37,13 +37,13 @@ export const step07: WalkStep = {
     {
       id: 'stapler-in',
       kind: 'insert',
-      act: { k: 'insert', tool: 'stapler', sub: 'parenchyma', port: POST, target: RML },
-      say: 'A powered lung-tissue stapler comes in through the posterior port.',
+      act: { k: 'insert', tool: 'stapler', sub: 'parenchyma', port: ASUP, target: RML },
+      say: 'A powered lung-tissue stapler comes in through the anterior-superior port.',
     },
     {
       id: 'seg-1',
       kind: 'working',
-      act: { k: 'segment', port: POST },
+      act: { k: 'segment', port: ASUP },
       cam: { k: 'frame', subject: H },
       glow: H,
       say: 'The head turns as far as it can toward the dotted line; the jaws close on its first stretch and fire.',
@@ -51,7 +51,7 @@ export const step07: WalkStep = {
     {
       id: 'seg-2',
       kind: 'working',
-      act: { k: 'segment', port: POST },
+      act: { k: 'segment', port: ASUP },
       cam: { k: 'frame', subject: H },
       glow: H,
       say: 'A second fire completes the horizontal fissure.',
@@ -83,7 +83,7 @@ export const step07: WalkStep = {
     {
       id: 'seg-3',
       kind: 'working',
-      act: { k: 'segment', port: POST },
+      act: { k: 'segment', port: ASUP },
       cam: { k: 'frame', subject: VIEW },
       glow: O,
       say: 'Fire along the oblique fissure.',
@@ -91,7 +91,7 @@ export const step07: WalkStep = {
     {
       id: 'seg-4',
       kind: 'working',
-      act: { k: 'segment', port: POST },
+      act: { k: 'segment', port: ASUP },
       cam: { k: 'frame', subject: VIEW },
       glow: O,
       say: 'The last fire: the middle lobe is free.',
@@ -107,7 +107,7 @@ export const step07: WalkStep = {
     finish: { fissureFires: 4, undersideConfirmed: true, lobeFree: true },
     state: { retract_hilum: 0, retract_fissure: 1 },
     fissureFires: 4,
-    holds: [{ port: UTIL, target: RML, key: 'retract_fissure' }],
-    scopePort: CAM,
+    holds: [{ port: ANT, target: RML, key: 'retract_fissure' }],
+    scopePort: INF,
   },
 };

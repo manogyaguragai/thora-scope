@@ -6,6 +6,9 @@ import { config } from '../core/config';
 import { setOverall, setStage } from '../ui/loadingScreen';
 import { loadModel } from './loader';
 import type { LoadedModel } from './loader';
+import { packTextures } from './texturePacks';
+import type { QualityName } from '../core/quality';
+import { buildVeinCentrelines } from './veinCentreline';
 
 type StageId = keyof typeof config.loading.stages;
 const STAGES = config.loading.stages;
@@ -111,16 +114,32 @@ function collectTextures(root: Object3D, out: Set<Texture>): void {
   });
 }
 
+/** T921: vein centrelines for the chain solver, once (decode stage). One log line; no per-frame work. */
+function fitVeinCentrelines(root: Object3D): void {
+  const t0 = performance.now();
+  const list = buildVeinCentrelines(root);
+  const ms = performance.now() - t0;
+  const mm = (m: number): string => (m * 1000).toFixed(2);
+  const parts = list.map(
+    (c) =>
+      `${c.name} ${c.source} K=${c.k} len=${mm(c.length)}mm residual=${mm(c.residual)}mm ` +
+      `heart end d=${mm(c.ends.heart[0])}/lobe d=${mm(c.ends.lobe[1])}mm`,
+  );
+  console.info(`[veins] centrelines ${ms.toFixed(1)} ms · ${parts.join(' · ')}`);
+}
+
 /**
  * Runs all five stages. `place` puts the decoded model into `scene` (and frames `camera`) before upload/compile.
  * `camera` is the outside view; glTF cameras are warmed up too. `textureDownscale` = the preset's texture cap.
+ * `tier` (T986) = the quality tier whose texture pack is fetched with the glb and uploaded in stage 3.
  */
 export async function runLoadingStages(
   renderer: WebGLRenderer,
   scene: Scene,
   camera: Camera,
-  place: (gltf: GLTF) => void,
+  place: (gltf: GLTF, instruments: Object3D) => void,
   textureDownscale = false,
+  tier: QualityName | null = null,
 ): Promise<LoadedModel> {
   enter('download');
   const loaded = await loadModel(
@@ -128,13 +147,16 @@ export async function runLoadingStages(
     (bytes, total) => progress(total ? bytes / total : NaN),
     () => enter('decode'),
     textureDownscale,
+    tier,
   );
-  place(loaded.gltf);
+  place(loaded.gltf, loaded.instruments); // T1007: the instruments glb scene for buildInstruments
+  fitVeinCentrelines(loaded.gltf.scene);
 
   enter('upload');
   const textures = new Set<Texture>();
   collectTextures(scene, textures);
   for (const o of warmupObjects) collectTextures(o, textures);
+  packTextures(textures); // T986: pack textures upload now even before B2 materials use them
   let i = 0;
   for (const t of textures) {
     renderer.initTexture(t);

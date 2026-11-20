@@ -1,10 +1,12 @@
 import {
   BoxGeometry,
+  BufferAttribute,
   Color,
   Group,
   Mesh,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
+  PlaneGeometry,
   ShaderLib,
   Vector2,
   Vector3,
@@ -16,6 +18,7 @@ import {
   buildNoiseTexture,
   getDivisionPlanes,
   getPalette,
+  layerEdgeDistance,
   parkCutaway,
   setCutawayPlane,
   setHeartbeat,
@@ -60,7 +63,7 @@ describe('tissue classes (manifest + glTF node names, CONTEXT §7.2)', () => {
     ['intercostal_muscles', 'muscle'],
     ['rib_R7', 'bone'],
     ['costal_cartilages', 'bone'],
-    ['port_utility_5ICS', 'trocar'],
+    ['port_anterior_5ICS', 'trocar'],
   ])('%s → %s', (name, cls) => expect(tissueOf(name)).toBe(cls));
 
   it('dissectable / hidden / pulse / step focus are derived from the manifest', () => {
@@ -241,7 +244,7 @@ describe('colour palettes (T826, ADR-013)', () => {
   it('setPalette writes colour values only (material version unchanged → no recompile)', () => {
     const root = new Group();
     const a = new Mesh(new BoxGeometry(), new MeshStandardMaterial());
-    a.name = 'middle_lobe_artery_A5';
+    a.name = 'arteries_left_intrapulm'; // drawn with the artery class (T991: the right hilar arteries → arteryTree)
     root.add(a);
     applyMaterials(root);
     const m = a.material as MeshPhysicalMaterial;
@@ -256,5 +259,53 @@ describe('colour palettes (T826, ADR-013)', () => {
     setPalette('realistic');
     expect(m.color.equals(new Color(REALISTIC.artery?.color))).toBe(true);
     expect(m.version).toBe(version);
+  });
+});
+
+describe('hilar fascia + fill (T990, HILUM_SLICE_B §B2)', () => {
+  it('both layers blend from load, alias the glTF _THICK / _VEIN_SHOW, film after fill, film writes no depth', () => {
+    const root = new Group();
+    const mk = (name: string, thick?: number): Mesh => {
+      const g = new BoxGeometry();
+      const n = g.getAttribute('position').count;
+      if (thick !== undefined)
+        g.setAttribute('_thick', new BufferAttribute(new Float32Array(n).fill(thick), 1));
+      const src = new MeshStandardMaterial({ transparent: true, opacity: 1, depthWrite: false });
+      const m = new Mesh(g, src);
+      m.name = name;
+      root.add(m);
+      return m;
+    };
+    const film = mk('mediastinal_pleura_hilum', 0.25);
+    const fill = mk('hilar_fill_tissue'); // no attributes shipped: defaults (thick, no vein)
+    const vein = mk('middle_lobe_artery_A5');
+    applyMaterials(root);
+    const fm = film.material as MeshPhysicalMaterial;
+    const fl = fill.material as MeshPhysicalMaterial;
+    expect(fm.transparent && fl.transparent).toBe(true);
+    expect(fm.depthWrite).toBe(TISSUES.hilarFilm.layer.depthWrite);
+    expect(fl.depthWrite).toBe(TISSUES.hilarFat.layer.depthWrite);
+    expect(film.renderOrder).toBeGreaterThan(fill.renderOrder);
+    expect(film.geometry.getAttribute('aThick')).toBe(film.geometry.getAttribute('_thick'));
+    expect(fill.geometry.getAttribute('aThick').getX(0)).toBe(1);
+    expect(fill.geometry.getAttribute('aLayerB').getX(0)).toBe(0); // T1017 vec2 (_VEIN_SHOW, edge distance)
+    expect((uniformsOf(film)['uTissueLayer']?.value as { x: number }).x).toBe(1);
+    expect((uniformsOf(fill)['uTissueLayer']?.value as { x: number }).x).toBe(2);
+    expect((uniformsOf(vein)['uTissueLayer']?.value as { x: number }).x).toBe(0);
+    expect(tissueOf('mediastinal_pleura_hilum')).toBe('pleuraHilum'); // picking class kept
+  });
+});
+
+describe('T1017 layer open-edge distance', () => {
+  it('is 0 on the open boundary and grows along mesh edges inside, capped at the reach', () => {
+    const m = new Mesh(new PlaneGeometry(0.004, 0.004, 4, 4)); // 1 mm grid, centre 2 mm from the edge
+    m.updateMatrixWorld();
+    const d = layerEdgeDistance(m, 0.01);
+    const pos = m.geometry.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      const [x, y] = [Math.abs(pos.getX(i)), Math.abs(pos.getY(i))];
+      expect(d[i]).toBeCloseTo(0.002 - Math.max(x, y), 6);
+    }
+    expect(Math.max(...layerEdgeDistance(m, 0.001))).toBeCloseTo(0.001, 6);
   });
 });

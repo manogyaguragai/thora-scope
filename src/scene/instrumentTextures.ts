@@ -3,7 +3,7 @@
 //   map          RGB = albedo modulator (× material colour), A = soil mask (low texels soil first, see instruments.ts)
 //   roughnessMap G   = roughness modulator (× material roughness), RG8
 //   normalMap    tangent-space normals from a periodic height field (derivative TBN, no tangents needed)
-// Sets: brushed + scratched steel, insulation grain + scuffs, woven gauze + loose fibres, stapler cartridge pockets.
+// Sets: brushed + scratched steel, insulation grain + scuffs, woven gauze + loose fibres.
 import {
   DataTexture,
   LinearFilter,
@@ -13,7 +13,7 @@ import {
   RepeatWrapping,
 } from 'three';
 import type { PixelFormat } from 'three';
-import { instrumentTex as T } from './instruments.config';
+import { instrumentGeom, instrumentTex as T, instruments } from './instruments.config';
 
 export interface TexSet {
   readonly map: DataTexture;
@@ -24,7 +24,10 @@ export interface InstrumentTextures {
   readonly steel: TexSet;
   readonly shaft: TexSet;
   readonly gauze: TexSet;
-  readonly cartridge: TexSet;
+  /** T930 wordmark sleeves: the shaft / steel texels copied exactly (one tile round, u in tiles like the shafts;
+   *  v = 0 … 1 along the sleeve), the text in A only. */
+  readonly shaftMark: TexSet;
+  readonly steelMark: TexSet;
 }
 
 type Field = Float32Array;
@@ -236,37 +239,99 @@ function gauze(rnd: Rnd): Layers {
   return L;
 }
 
-/** Cartridge top (u = across one insert strip 0…1, v = along it per staple pitch): staggered pocket rows + grain. */
-function cartridge(rnd: Rnd): Layers {
-  const S = T.cartridge;
-  const L = layers(S.width, S.length, 1, 1);
-  const grain = fbm(S.width, S.length, 4, 2, rnd);
-  for (let y = 0; y < S.length; y++) {
-    for (let x = 0; x < S.width; x++) {
-      const i = y * S.width + x;
-      const [u, v] = [(x + 0.5) / S.width, (y + 0.5) / S.length];
-      let pocket = 0;
-      for (let r = 0; r < S.rows; r++) {
-        const du = Math.abs(u - (r + 0.5) / S.rows) / (S.pocketWidth / 2);
-        const dv = Math.abs(wrap(v - (r % 2) * 0.5 + 0.5, 1) - 0.5) / (S.pocketLength / 2);
-        pocket = Math.max(pocket, 1 - smooth(0.7, 1, Math.max(du, dv)));
+const WM = instruments.wordmark;
+
+/** T930: text coverage 0…1 (row = around, col = along: w along × h around): `copies` lines spread over `round`
+ *  (the 5 mm shaft's circumference in rows); null without a 2D canvas (unit tests under node) → no text. */
+function rasterText(w: number, h: number, round: number): Float32Array | null {
+  const canvas =
+    typeof OffscreenCanvas !== 'undefined'
+      ? new OffscreenCanvas(w, h)
+      : typeof document !== 'undefined'
+        ? Object.assign(document.createElement('canvas'), { width: w, height: h })
+        : null;
+  const g = canvas?.getContext('2d') as CanvasRenderingContext2D | null | undefined;
+  if (!g) return null;
+  const font = (px: number): string => WM.font.replace('%PX', px.toFixed(1));
+  const px = WM.textHeight * round;
+  g.font = font(px);
+  const wide = g.measureText(WM.text).width;
+  if (wide > WM.textLength * w) g.font = font((px * WM.textLength * w) / wide);
+  g.fillStyle = '#fff';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  // Copy k centred at (w / 2, (k + ½) · round / copies): instruments.ts turns it about that centre on screen.
+  for (let k = 0; k < WM.copies; k++) g.fillText(WM.text, w / 2, ((k + 0.5) * round) / WM.copies);
+  const rgba = g.getImageData(0, 0, w, h).data;
+  return Float32Array.from({ length: w * h }, (_, i) => (rgba[i * 4 + 3] ?? 0) / 255);
+}
+
+/** T930: sleeve texture = base texels copied exactly (k × k blocks: its mips from level log2 k on equal the base's),
+ *  one tile round × `rows` base rows from row `r0`; A = 1 − text coverage (the mark's soil uniform paints it). */
+function markSet(
+  base: TexSet,
+  size: number,
+  r0: number,
+  rows: number,
+  k: number,
+  text: Float32Array | null,
+): TexSet {
+  const [w, h] = [size * k, rows * k];
+  const src = [base.map, base.roughnessMap, base.normalMap].map((t) => t.image.data as Uint8Array);
+  const out = [new Uint8Array(w * h * 4), new Uint8Array(w * h * 2), new Uint8Array(w * h * 4)];
+  const ch = [4, 2, 4];
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w; i++) {
+      const s = wrap(r0 + Math.floor(j / k), size) * size + Math.floor(i / k);
+      const d = j * w + i;
+      for (let m = 0; m < 3; m++) {
+        const [n, a, b] = [ch[m] ?? 4, src[m], out[m]];
+        for (let c = 0; c < n; c++) if (a && b) b[d * n + c] = a[s * n + c] ?? 0;
       }
-      const g = grain[i] ?? 0;
-      L.height[i] = -pocket + S.grain * g;
-      L.albedo[i] = 1 - S.grain * g - (1 - S.pocketShade) * pocket;
-      L.rough[i] = 1 - S.grain * (1 - g);
+      const map = out[0] as Uint8Array;
+      map[d * 4 + 3] = (1 - (text?.[i * h + j] ?? 0)) * 255; // canvas row i (around), column j (along)
     }
-  }
-  return L;
+  return {
+    map: texture(out[0] as Uint8Array, w, h, RGBAFormat),
+    roughnessMap: texture(out[1] as Uint8Array, w, h, RGFormat),
+    normalMap: texture(out[2] as Uint8Array, w, h, RGBAFormat),
+  };
+}
+
+/** T930 sleeve grid: start row / rows on the shaft texture (snapped to whole texels, so the steel sleeve at
+ *  steel/shaft × finer agrees) and the shaft → sleeve upsampling k (a multiple of that ratio). */
+function markGrid(): { r0: number; rows: number; k: number; perM: number } {
+  const perM = T.uvPerMetre * T.shaft.size;
+  const sr = T.steel.size / T.shaft.size;
+  const k = Math.max(1, Math.round(WM.texelsPerMm / (perM / 1000) / sr)) * sr;
+  return { r0: Math.round(WM.fromHandleM * perM), rows: Math.round(WM.lengthM * perM), k, perM };
+}
+
+/** T930 wordmark sleeve start (behind the shaft's handle end) and length in metres (whole shaft texel rows). */
+export function wordmarkSpan(): { start: number; length: number; band: number } {
+  const { r0, rows, perM, k } = markGrid();
+  const fine = T.shaft.size * k;
+  const round = Math.round(2 * Math.PI * instrumentGeom.shaft.radius * T.uvPerMetre * fine);
+  // band: one copy's share of u (tiles) round the 5 mm shaft, matching rasterText's placement
+  return { start: r0 / perM, length: rows / perM, band: round / fine / WM.copies };
 }
 
 export function buildInstrumentTextures(): InstrumentTextures {
   const rnd = rng(T.seed);
-  const sets = {
+  const base = {
     steel: pack(steel(rnd), T.steel.normal),
     shaft: pack(shaft(rnd), T.shaft.normal),
     gauze: pack(gauze(rnd), T.gauze.normal),
-    cartridge: pack(cartridge(rnd), T.cartridge.normal),
+  };
+  const { r0, rows, k } = markGrid();
+  const sr = T.steel.size / T.shaft.size;
+  const fine = T.shaft.size * k; // sleeve texels round one tile (steel: size × k / sr, the same)
+  const round = Math.round(2 * Math.PI * instrumentGeom.shaft.radius * T.uvPerMetre * fine);
+  const text = rasterText(rows * k, fine, round);
+  const sets = {
+    ...base,
+    shaftMark: markSet(base.shaft, T.shaft.size, r0, rows, k, text),
+    steelMark: markSet(base.steel, T.steel.size, r0 * sr, rows * sr, k / sr, text),
   };
   for (const t of Object.values(sets.gauze)) t.repeat.setScalar(T.gauze.repeat);
   // GPU memory: counted by the perf probe's scene-material walk (src/sim/probe.ts textureBytes), like every texture.

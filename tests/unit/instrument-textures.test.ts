@@ -9,7 +9,6 @@ describe('procedural instrument textures (T825)', () => {
     steel: [T.steel.size, T.steel.size],
     shaft: [T.shaft.size, T.shaft.size],
     gauze: [T.gauze.size, T.gauze.size],
-    cartridge: [T.cartridge.width, T.cartridge.length],
   } as const;
 
   it('is deterministic (seeded): two builds give identical texels', () => {

@@ -6,18 +6,18 @@ import sharp from 'sharp';
 // a full port refuses with a toast; Explore keeps the chosen port across a step change, Guided re-snaps.
 // T863: chips are named by anatomical position (ADR-004; geometry in docs/VIDEO_STEP_MAP.md (b)).
 const LABELS: Record<string, string> = {
-  port_camera_8ICS: 'Inferior camera port',
-  port_retraction_8ICS: 'Posterior port',
-  port_utility_5ICS: 'Anterior access incision (5th space)',
+  port_inferior_8ICS: 'Inferior port',
+  port_anterosuperior_3ICS: 'Anterior-superior port',
+  port_anterior_5ICS: 'Anterior port',
 };
 test.use({ viewport: { width: 1280, height: 720 } });
 
 const SETTLE_MS = 2000; // ~1.5 s eased scope transition + margin
 const MIN_DIFF = 4; // mean |Δ| per channel (0–255) that counts as "a different view" (grain alone stays ~1)
 const SHOTS: Record<string, string> = {
-  port_camera_8ICS: 'qa/screenshots/port-camera.png',
-  port_retraction_8ICS: 'qa/screenshots/port-posterior.png',
-  port_utility_5ICS: 'qa/screenshots/port-access.png',
+  port_inferior_8ICS: 'qa/screenshots/port-camera.png',
+  port_anterosuperior_3ICS: 'qa/screenshots/port-posterior.png',
+  port_anterior_5ICS: 'qa/screenshots/port-access.png',
 };
 
 const scopePort = (page: Page): Promise<string | undefined> =>
@@ -51,6 +51,19 @@ test('ports: chips + Shift+P move the scope through every port in Explore; refus
 
   // Chips, with an instrument in hand (grasper waits in the access incision, which has room for the scope too).
   await page.keyboard.press('Digit2');
+  // T912: the step-3 grasper now waits in the anterior-superior port (practice hand-off): step it to the access
+  // incision first, so every port has room for the scope.
+  await page.waitForFunction(() => window.__sim.m4?.tool != null);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const m4 = window.__sim.m4;
+        if (!m4) throw new Error('not wired');
+        if (m4.occupancy.activePort !== 'port_anterior_5ICS') m4.nextToolPort();
+        return m4.occupancy.activePort;
+      }),
+    )
+    .toBe('port_anterior_5ICS');
   const order = [...ids.filter((id) => id !== start), start ?? ''];
   let prev = await page.screenshot();
   for (const id of order) {
@@ -73,6 +86,7 @@ test('ports: chips + Shift+P move the scope through every port in Explore; refus
   // Only Shift+P moves the scope: plain P with Hands leaves it put; Shift+P cycles all three ports.
   await page.keyboard.press('Digit1');
   const stay = await scopePort(page);
+
   await page.keyboard.press('KeyP');
   await page.waitForTimeout(300);
   expect(await scopePort(page)).toBe(stay);
@@ -99,21 +113,21 @@ test('ports: chips + Shift+P move the scope through every port in Explore; refus
   await page.keyboard.press('Digit2');
   // Wait until the tool is actually in hand, then step it one port per poll until it sits in the retraction port.
   await page.waitForFunction(() => window.__sim.m4?.tool != null);
-  await page.evaluate(() => window.__sim.m3?.moveScope('port_utility_5ICS'));
+  await page.evaluate(() => window.__sim.m3?.moveScope('port_anterior_5ICS'));
   await expect
     .poll(() =>
       page.evaluate(() => {
         const m4 = window.__sim.m4;
         if (!m4) throw new Error('not wired');
-        if (m4.occupancy.activePort !== 'port_retraction_8ICS') m4.nextToolPort();
+        if (m4.occupancy.activePort !== 'port_anterosuperior_3ICS') m4.nextToolPort();
         return m4.occupancy.activePort;
       }),
     )
-    .toBe('port_retraction_8ICS');
-  await chip(page, 'port_retraction_8ICS').click();
+    .toBe('port_anterosuperior_3ICS');
+  await chip(page, 'port_anterosuperior_3ICS').click();
   await expect(page.locator('#action-toast')).toContainText('occupied');
   await expect(page.locator('#action-toast')).toBeVisible();
-  expect(await scopePort(page)).toBe('port_utility_5ICS');
+  expect(await scopePort(page)).toBe('port_anterior_5ICS');
   expect(errors).toEqual([]);
 });
 

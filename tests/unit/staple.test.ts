@@ -143,8 +143,24 @@ describe('staples scene pools (§6.10)', () => {
         expect(arr[i * 16]).toBe(0); // one-sided: the second half of the slot stays unformed
         continue;
       }
+      if (arr[i * 16] === 0) continue; // T1009: slot unused at the true pitch
       expect(m.z).toBeGreaterThan(0);
       expect(Math.abs(m.x)).toBeLessThanOrEqual(STAPLES_CONFIG.lineWidth / 2 + 1e-6);
+    }
+  });
+
+  it('T1009: staples per row follow the true pitch (no overlapping crowns)', () => {
+    const s = new Staples();
+    const C = STAPLES_CONFIG;
+    s.addLine({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, { x: 1, y: 0, z: 0 }, 0.0075, 2);
+    const arr = s.staples.instanceMatrix.array;
+    const n = Math.floor(0.0075 / (C.crown * C.pitchK));
+    let formed = 0;
+    for (let i = 0; i < s.perLine; i++) if (arr[i * 16] !== 0) formed++;
+    expect(formed).toBe(2 * C.rows * n);
+    for (let k = 1; k < n; k++) {
+      const gap = (arr[k * 16 + 12] as number) - (arr[(k - 1) * 16 + 12] as number);
+      expect(Math.abs(gap)).toBeGreaterThanOrEqual(C.crown); // row 0: crowns never overlap
     }
   });
 
@@ -164,10 +180,13 @@ describe('staples scene pools (§6.10)', () => {
       expect(m.x).toBeLessThan(0.0001); // heel half (−across) first
     }
     s.reveal(1);
-    expect(s.revealed).toBe(s.perLine);
+    let formed = 0;
+    for (let i = 0; i < s.perLine; i++) if (arr[i * 16] !== 0) formed++;
+    expect(formed).toBeGreaterThan(0);
+    expect(s.revealed).toBe(formed); // T1009: only the slots used at the true pitch form
     let neg = 0;
     for (let i = 0; i < s.perLine; i++) if ((arr[i * 16 + 14] as number) < 0) neg++;
-    expect(neg).toBe(s.perSide); // mirrored rows on the far side of the knife line
+    expect(neg).toBe(formed / 2); // mirrored rows on the far side of the knife line
     s.clearLine();
     expect(s.revealed).toBe(0);
     for (let i = 0; i < s.perLine; i++) expect(arr[i * 16]).toBe(0);
@@ -207,8 +226,11 @@ describe('T841 fire sub-phases, compressed jaws, clip applier, jaw pose', () => 
     const knifeAt = seen.findIndex(([, , k]) => (k as number) > 0);
     expect(formAt).toBeGreaterThan(0); // compression pause first
     expect(seen[formAt - 1]?.[0]).toBeGreaterThan(0.9);
-    expect(knifeAt).toBeGreaterThan(formAt);
-    expect(seen[knifeAt - 1]?.[1]).toBeGreaterThan(0.9);
+    // T923: the staples form behind the knob as it travels (form completes as the knife starts), eased travel.
+    expect(knifeAt).toBeGreaterThanOrEqual(formAt);
+    expect(seen[knifeAt - 1]?.[0]).toBeGreaterThan(0.9);
+    for (let i = knifeAt + 1; i < seen.length; i++)
+      expect(seen[i]?.[2] ?? 0).toBeGreaterThanOrEqual(seen[i - 1]?.[2] ?? 0);
     expect(f.phase).toBe('opening');
     f.update(16);
     expect(f.jaw).toBeGreaterThan(0.3);

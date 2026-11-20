@@ -2,14 +2,14 @@ import { expect, test } from '@playwright/test';
 import { fmt, playStep } from './walkthroughShots';
 
 // T864 guided walkthrough steps 1–2 (FEEDBACK_GUIDED_v1 §2.5, §4, R1/R3/R4). Step 1: six parts advanced by Next,
-// each framed (R3) with the rail at n/6. Step 2: scope back to the low camera port, retractor in through the access
-// incision, the lung reflected and held, the hilum framed, the mediastinal pleura opened with the hook. Key frames →
+// each framed (R3) with the rail at n/6. Step 2 (T912 port roles): scope stays in the anterior port, the grasper
+// comes in through the inferior port, the lung reflected and held, the hilum framed, the fascia opened over the vein with the peanut (T1002). Key frames →
 // qa/screenshots/walkthrough/s01-… / s02-… (T882 shared harness: walkthroughShots.ts).
 test.use({ viewport: { width: 1280, height: 720 } });
 /** Step-2 beats from which the lung must stay reflected + held on every frame. */
-const HELD = new Set(['hilum', 'cautery-in', 'pleura', 'cautery-out']);
+const HELD = new Set(['hilum', 'peanut-in', 'sheet', 'fat', 'peanut-out']);
 
-test('walkthrough steps 1–2: parts framed n/6; scope moves, retractor reflects and holds, pleura opened', async ({
+test('walkthrough steps 1–2: parts framed n/6; inferior-port grasper reflects and holds, fascia opened', async ({
   page,
 }) => {
   test.setTimeout(900_000);
@@ -98,14 +98,16 @@ test('walkthrough steps 1–2: parts framed n/6; scope moves, retractor reflects
   const c2 = await counts();
   expect
     .soft(s2.beats.map((b) => b.id))
-    .toEqual(expect.arrayContaining(['scope-move', 'grasper-in', 'rml', 'grasp', ...HELD]));
+    .toEqual(expect.arrayContaining(['start', 'grasper-in', 'rml', 'grasp', ...HELD]));
   for (const b of s2.beats) {
     const s = b.end;
     console.log(`s02 ${b.id}: ${fmt(s)} tool ${s.tool} holds ${s.holds.length} refl ${s.reflected}`);
     expect.soft(s.error, `s02 ${b.id}`).toBeNull();
     expect.soft(c2.outside[`2:${b.id}`] ?? 0, `s02 ${b.id}: scope inside every frame`).toBe(0);
-    if (b.kind === 'working' || b.kind === 'result')
+    if (b.kind === 'working' || b.kind === 'result') {
+      console.log(`s02 ${b.id} framing ${JSON.stringify(s.framing)}`); // spill / near / held too
       expect.soft(s.framing?.pass, `s02 ${b.id}: ${fmt(s)}`).toBe(true);
+    }
     if (HELD.has(b.id)) {
       expect.soft(c2.unheld[`2:${b.id}`] ?? 0, `s02 ${b.id}: lung reflected + held every frame`).toBe(0);
       expect.soft(s.reflected).toBe(true);
@@ -114,9 +116,22 @@ test('walkthrough steps 1–2: parts framed n/6; scope moves, retractor reflects
   }
   const end = s2.end;
   expect(end.status).toBe('holding');
-  expect(end.scopePort).toBe('port_camera_8ICS');
-  expect(end.holds).toEqual([{ port: 'port_utility_5ICS', target: 'lung_middle_lobe_right' }]);
+  expect(end.scopePort).toBe('port_anterior_5ICS');
+  expect(end.holds).toEqual([{ port: 'port_inferior_8ICS', target: 'lung_middle_lobe_right' }]);
   expect(end.reflected).toBe(true);
+  // T1002 (§B4): the peanut opened the fascia over the vein on the real dissection path: the vein-near share and the
+  // reflection limit rose (never past 0.55 before the division); the held lobe followed it back.
+  const dis = await page.evaluate(() => ({
+    share: window.__sim.m4?.dissection.veinShare ?? 0,
+    limit: window.__sim.m4?.dissection.limit ?? 0,
+    hilum: window.__sim.state.retract_hilum,
+  }));
+  console.log(`s02 dissection: ${JSON.stringify(dis)}`);
+  expect(dis.share).toBeGreaterThan(0);
+  expect(dis.limit).toBeGreaterThan(0.3);
+  expect(dis.limit).toBeLessThanOrEqual(0.55);
+  expect(dis.hilum).toBeGreaterThan(0.3);
+  expect(dis.hilum).toBeLessThanOrEqual(dis.limit + 1e-6);
   expect(await page.evaluate(() => window.__perf.programs), '0 new programs').toBe(programs);
   expect(errors).toEqual([]);
 });

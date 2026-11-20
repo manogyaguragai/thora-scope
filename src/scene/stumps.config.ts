@@ -27,13 +27,13 @@ export const STUMPS = {
   lineSpan: 0.7,
   /** Staple pitch along a row = crown × this (sets staples per row). */
   pitchK: 1.0,
-  /** Staples sit this far proud of the flat face. */
-  liftM: 0.0001,
+  /** Staples sit this far proud of the flat face (T1016: < 0 = seated slightly into it, not a decal on top). */
+  liftM: -0.00005,
   /** Staple-line direction reference (projected ⟂ the stump axis); +X = cranial. */
   acrossRef: [1, 0, 0] as const,
   /** T890: node whose world position the stapled faces turn toward (the walkthrough's division views: inferior
    *  camera port); acrossRef is the fallback when it is missing. */
-  faceEye: 'port_camera_8ICS',
+  faceEye: 'port_inferior_8ICS',
   /** Tessellation: around, tube rings, dome rings. */
   radial: 24,
   tubeRings: 10,

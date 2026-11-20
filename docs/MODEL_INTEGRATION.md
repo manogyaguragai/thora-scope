@@ -48,6 +48,12 @@ One runtime file, one loader path.
 - **Ports and cameras:** the ports (`port_*` + extras), `thorax_root`, and the step cameras `cam_1..cam_7`.
 - **CT fat:** v3 `mediastinal_fat` is kept as `mediastinal_fat_ct` (manifest `renamedFromBase`) and trimmed at build time (manifest `trimFromBase`, T846c): triangles within `clearanceM` of any hilar structure (rest + OLV/retract_hilum poses) and islands below `minIslandTris` are dropped, so only the anterior-mediastinum fill remains.
 
+## Stage B base (T981, Q10 in `docs/QUESTIONS_hilum_slice.md`)
+- **Why:** `thorax_sim_v3.glb` and `RML_v8.glb` are gone from disk. The thorax context for the v10 build is cut out of the git-tracked shipped `public/models/thorax_sim.opt.glb` into `assets_base/thorax_context.glb` (tracked, never shipped).
+- **What is removed:** every v8 model node (frozen list in the script, checked against the manifest while it is still v8, incl. `cam_anterior_hilum`), the manifest `removedFromBase` list, the old ports `port_utility_5ICS`, `port_camera_8ICS`, `port_retraction_8ICS` (+ any `*_sleeve`) and the `trocar` material; then pruned.
+- **What is kept:** the "kept from v3" list above minus the ports: 49 meshes plus `thorax_root` and `cam_1..cam_7`. Geometry, quantisation and KTX2 images are bit-identical to the input (meshopt streams re-packed, no lossy pass).
+- **Regenerate:** `npm run assets:extract-base` (optional args `<in.glb> <out.glb>`). Run it only against a v8 shipped glb; once `assets:optimize` writes v10 the snapshot must not be regenerated from it.
+
 ## Steps (9, T844 — docs/FEEDBACK_v7_LIVE.md; all collapse_* = 1 from step 1 — OLV)
 | Step | Title | Retract keys | Hidden after its step (manifest) | Port view |
 |---|---|---|---|---|
@@ -62,3 +68,8 @@ One runtime file, one loader path.
 | 9 | Irrigate, leak test, suction (RUL/RLL re-inflated) | `retract_hilum` 1; collapse_RUL/RLL → 0 | as step 8 | camera port, `config.scope.poseFix` cam_7: lens above the capped water |
 
 Step captions and learning points are paraphrased (no verbatim text), and there is no review badge.
+
+## Vein centrelines (T921, HILUM_SLICE_A §A4)
+- Manifest: `structures.<vein>.centreline = { object, heartSide }` marks a vein for the chain solver (today the middle lobe vein trunk, V4 and V5). `object` names an optional shipped polyline in the glb (default `<vein>_centreline`); `heartSide` lists the structures the heart end lies against (trunk: `pulmonary_vein_tree`; V4/V5: the trunk). The lobe end is found against the lung of the vein's `lobe`.
+- At load (`src/scene/veinCentreline.ts`, decode stage) each vein gets K points (`veinCentreline.config.ts`, = chain particles), index 0 = heart end, frames by parallel transport, rest radius per point, per-vertex arc `s`, angle `θ` and radius `r`, and the K points under each shape key alone (soft targets blend with the live morph influences). Registry: `getVeinCentreline(name)`; one `[veins]` console line with fit residuals and time.
+- **v10 (Blender):** to override the fit, ship one object per vein named `<vein>_centreline` (or the manifest `object`): an ordered vertex chain (edges only, no faces), first vertex at the heart end, last at the lobe end, in the same world space as the vein; optional shape keys with the vein's morph names (otherwise poses come from the vein mesh). It is resampled to K and hidden at load. `assets:optimize` carries it like any other added node.

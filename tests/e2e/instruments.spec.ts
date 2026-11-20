@@ -60,7 +60,7 @@ test('T819 instruments: tips in the scope, handles outside, no gloves — no new
     ['cautery', 'hilar_connective_tissue'],
     ['clamp', 'middle_lobe_vein'],
     // v8 (T844): the vein stapler only has a good angle from the posterior port.
-    ['stapler', 'middle_lobe_vein', 'vascular-curved', STAPLER_BACK_OFF_M, 'port_retraction_8ICS'],
+    ['stapler', 'middle_lobe_vein', 'vascular-curved', STAPLER_BACK_OFF_M, 'port_anterosuperior_3ICS'],
     ['clip', 'middle_lobe_vein_V4'],
     ['sucker', 'bronchial_tree'],
   ];

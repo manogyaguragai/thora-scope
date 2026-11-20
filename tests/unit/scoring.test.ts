@@ -30,7 +30,7 @@ const fireAt = (target: string): PracticeAttempt => ({
   tool: 'stapler',
   subOption: 'vascular-curved',
   target,
-  port: 'port_camera_8ICS',
+  port: 'port_inferior_8ICS',
   kind: 'fire',
 });
 

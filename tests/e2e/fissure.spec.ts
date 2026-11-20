@@ -5,8 +5,8 @@ import type { Page } from '@playwright/test';
 // fire divides that segment, in order (its staple line drawn by the guide, not M4); after the last one the lobe is free.
 // Cap-1 instruments move between ports through "Insert via" instead of being refused.
 const RML = 'lung_middle_lobe_right';
-const RET = 'port_retraction_8ICS';
-const UTIL = 'port_utility_5ICS';
+const ASUP = 'port_anterosuperior_3ICS';
+const ANT = 'port_anterior_5ICS';
 const FIRE_MS = 2500; // stapler close + fire + open + margin
 
 async function open(page: Page, errors: string[]): Promise<void> {
@@ -42,7 +42,7 @@ test('4 user stapler fires divide the 4 guide segments in order → the lobe is 
   for (let k = 0; k < n; k++) {
     if (k === n - 1)
       await page.evaluate(() => window.__sim.m4 && (window.__sim.m4.finish.undersideConfirmed = true));
-    expect(await place(page, 'stapler', RML, 'parenchyma', RET), `fire ${k + 1}: place`).toBe('ok');
+    expect(await place(page, 'stapler', RML, 'parenchyma', ASUP), `fire ${k + 1}: place`).toBe('ok');
     const seated = await page.evaluate((i) => {
       const s = window.__sim.fissure?.segments[i];
       const m4 = window.__sim.m4;
@@ -71,7 +71,7 @@ test('a cap-1 stapler left in one port moves to another via Insert via', async (
   test.setTimeout(180_000);
   const errors: string[] = [];
   await open(page, errors);
-  expect(await place(page, 'stapler', RML, 'parenchyma', RET)).toBe('ok');
+  expect(await place(page, 'stapler', RML, 'parenchyma', ASUP)).toBe('ok');
   await page.evaluate(() => window.__sim.m3?.hotbar.select(1)); // another instrument: the stapler stays in its port
   expect(await page.evaluate(() => window.__sim.m4?.occupancy.inUse('stapler'))).toBe(1);
   const r = await page.evaluate((u) => {
@@ -80,9 +80,9 @@ test('a cap-1 stapler left in one port moves to another via Insert via', async (
     m3.hotbar.select(6); // stapler (slot 6) again: the one in the chest comes back into the hand
     const via = m4.insertVia(u);
     return { via, port: m4.occupancy.activePort, used: m4.occupancy.inUse('stapler'), toast: m4.lastToast };
-  }, UTIL);
+  }, ANT);
   expect(r?.via, r?.toast).toBe('ok');
-  expect(r?.port).toBe(UTIL);
+  expect(r?.port).toBe(ANT);
   expect(r?.used).toBe(1);
   expect(errors).toEqual([]);
 });
@@ -91,7 +91,7 @@ test('a parked grasper (spare inventory) resumes when its slot is selected again
   test.setTimeout(180_000);
   const errors: string[] = [];
   await open(page, errors);
-  expect(await place(page, 'grasper', RML, 'retractor', UTIL)).toBe('ok');
+  expect(await place(page, 'grasper', RML, 'retractor', ANT)).toBe('ok');
   const r = await page.evaluate(() => {
     const { m3, m4 } = window.__sim;
     if (!m3 || !m4) return null;
@@ -107,6 +107,6 @@ test('a parked grasper (spare inventory) resumes when its slot is selected again
       held: m4.occupancy.holds.length,
     };
   });
-  expect(r).toEqual({ left: 1, port: UTIL, used: 1, parked: false, held: 0 });
+  expect(r).toEqual({ left: 1, port: ANT, used: 1, parked: false, held: 0 });
   expect(errors).toEqual([]);
 });

@@ -8,6 +8,7 @@ import { TARGET_BY_ID, type ToolId } from '../../content/targets';
 import type { PointLike } from '../portOccupancy';
 import { config } from '../../core/config';
 import { instrumentAnim, instrumentGeom } from '../../scene/instruments.config';
+import { veinFreedomConfig } from '../veinFreedom.config';
 
 export const STAPLE_CONFIG = config.staple; // values in src/core/config.ts
 
@@ -57,6 +58,38 @@ export function validateStaple(targetId: string, cartridge: string | null, encir
   if (cartridge === null || !allowed.includes(cartridge)) return 'wrong-cartridge';
   if (needsEncircle(targetId) && !encircle.has(targetId)) return 'not-encircled';
   return 'ok';
+}
+
+/** T1001 (§B4): the middle lobe veins the vascular stapler may only pass round through a free window, in the
+ *  VeinFreedom vein order (manifest order: trunk, V4, V5). T1000 builds VeinFreedom in this order. */
+export const FREE_WINDOW_VEINS: readonly string[] = [
+  'middle_lobe_vein',
+  'middle_lobe_vein_V4',
+  'middle_lobe_vein_V5',
+];
+
+/** What freeWindowOk needs from VeinFreedom (src/sim/veinFreedom.ts fits). */
+export interface FreeWindowSource {
+  hasWindow(vein: number, jawWidthM?: number): boolean;
+}
+
+export type FreeWindowCheck = 'ok' | 'no-free-window';
+
+/**
+ * T1001: may the stapler pass round `targetId`? Only middle lobe veins are checked: they need a contiguous free run
+ * at least the jaw width long (no complication, no bleed: the caller shows the guided hint / practice warning).
+ * Every other target, and every vein while no VeinFreedom is injected (`freedom` null, until T1000 wires it), passes.
+ */
+export function freeWindowOk(
+  targetId: string,
+  freedom: FreeWindowSource | null,
+  jawWidthM: number = veinFreedomConfig.jawWidthM,
+  veins: readonly string[] = FREE_WINDOW_VEINS,
+): FreeWindowCheck {
+  if (freedom === null) return 'ok';
+  const v = veins.indexOf(targetId);
+  if (v < 0) return 'ok';
+  return freedom.hasWindow(v, jawWidthM) ? 'ok' : 'no-free-window';
 }
 
 export interface StapleResult {
@@ -122,13 +155,17 @@ export class StapleFire {
   get form(): number {
     return this.sub(FIRE.compress, FIRE.compress + FIRE.form);
   }
+  /** T923: the firing knob's travel along the cartridge, eased in and out (smoothstep). */
   get knife(): number {
-    return this.sub(FIRE.compress + FIRE.form, 1);
+    const k = this.sub(FIRE.compress + FIRE.form, 1);
+    return k * k * (3 - 2 * k);
   }
   private sub(a: number, b: number): number {
     if (this.phase === 'opening' || this.phase === 'idle') return this.phase === 'opening' ? 1 : 0;
     if (this.phase !== 'firing') return 0;
-    return Math.min(1, Math.max(0, (this.t / STAPLE_CONFIG.fireMs - a) / (b - a)));
+    const f = this.t / STAPLE_CONFIG.fireMs;
+    if (b <= a) return f >= a ? 1 : 0; // an empty stage (T923: form = 0, the staples form behind the knife)
+    return Math.min(1, Math.max(0, (f - a) / (b - a)));
   }
 
   /** Close the jaws across the target (no fire yet — e.g. bronchus test). */

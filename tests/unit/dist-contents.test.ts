@@ -4,10 +4,11 @@ import { basename, join, relative } from 'node:path';
 import { describe, expect, test } from 'vitest';
 
 // CLAUDE.md hard rules: nothing from assets_src/ (ref-frames, book, transcript, source glb) ships;
-// the only model is thorax_sim.opt.glb; KTX2 decoders sit under decoders/. Reads whatever dist/ holds.
+// the models are thorax_sim.opt.glb + the build-time outputs of scripts/build-packs.mjs (Q11: per-tier KTX2 texture
+// packs + optimised instruments); KTX2 decoders sit under decoders/. Reads whatever dist/ holds.
 const DIST = 'dist';
 const SRC = 'assets_src';
-const MODEL = 'thorax_sim.opt.glb';
+const MODELS = ['instruments.opt.glb', 'tex_1k.glb', 'tex_2k.glb', 'thorax_sim.opt.glb'];
 const DECODERS = ['basis_transcoder.js', 'basis_transcoder.wasm'];
 const MODEL_EXT = /\.(glb|gltf)$/i;
 
@@ -36,10 +37,10 @@ describe.skipIf(!existsSync(DIST))('dist/ release contents', () => {
     expect(dist.filter((p) => hashes.has(sha(p))).map((p) => relative(DIST, p))).toEqual([]);
   });
 
-  test(`models/ holds only ${MODEL}; no other model anywhere`, () => {
-    expect(visible(join(DIST, 'models'))).toEqual([MODEL]);
+  test(`models/ holds only ${MODELS.join(', ')}; no other model anywhere`, () => {
+    expect(visible(join(DIST, 'models')).sort()).toEqual(MODELS);
     const models = dist.filter((p) => MODEL_EXT.test(p)).map((p) => relative(DIST, p));
-    expect(models).toEqual([join('models', MODEL)]);
+    expect(models.sort()).toEqual(MODELS.map((m) => join('models', m)));
   });
 
   test('decoders sit under decoders/', () => {

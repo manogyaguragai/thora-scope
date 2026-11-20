@@ -34,10 +34,29 @@ const HOT: Record<string, string[]> = {
   'src/sim/actions/retract.ts': ['update', 'drag'],
   'src/sim/actions/staple.ts': ['update', 'jawPose'],
   'src/scene/stumps.ts': ['sync', 'syncSplits', 'cutAt', 'centroid', 'followMatrix'],
-  'src/scene/staples.ts': ['reveal'], // T841 progressive staple line
+  'src/scene/staples.ts': ['reveal', 'followLine'], // T841 progressive staple line; T923 line on the stumps
   'src/ui/vitalsMonitor.ts': ['tick', 'stroke'],
   'src/app/walkthrough/engine.ts': ['tick'], // T860 engine clock (guided.walk.tick)
   'src/app/walkthrough/shots.ts': ['lerpRig'], // T860 camera moves, per frame
+  'src/scene/veinChain.ts': [
+    'update',
+    'writeRows',
+    'addTool',
+    'addJaw',
+    'checkStretch',
+    'samplePiece',
+    'sampleTarget',
+    'cutOffsets',
+  ], // T922 / T923
+  'src/sim/physics/chain.ts': [
+    'step',
+    'substep',
+    'stretchJacobi',
+    'bendChain',
+    'targetsChain',
+    'collide',
+    'writeOutputs',
+  ],
 };
 
 /** Known, documented exceptions (`file:name` → labels), each with its reason. Keep this short. */

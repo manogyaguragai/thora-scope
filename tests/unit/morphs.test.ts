@@ -39,7 +39,7 @@ describe('morph bindings', () => {
   const b = buildMorphBindings([lobe, heart, bare]);
 
   test('channels = manifest morphs + heartbeat + breath_left; bound by name', () => {
-    expect(CHANNELS).toEqual([...ANATOMY.morphs, 'heartbeat', 'breath_left']);
+    expect(CHANNELS).toEqual([...ANATOMY.morphs, 'heartbeat', 'breath_left', 'svc_fill']);
     expect(b.meshes).toBe(2);
     expect(b.list.length).toBe(5); // old_key has no channel
   });

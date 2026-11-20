@@ -1,21 +1,23 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-// T505/T832/T844: practice mode end to end. (1) The 9-step reference sequence PA01→PA26 (same steps as Guided) through
+// T505/T832/T844/T1003: practice mode end to end. (1) The 9-step reference sequence PA01→PA26 (same steps as Guided) through
 // the M4 hooks, every action gated by the practice engine → debrief. (2) A stapler on a danger structure → complication, bleeding, view reddening.
 test.use({ viewport: { width: 1280, height: 720 } });
 
 const SHOTS = 'qa/screenshots';
-const RET = 'port_retraction_8ICS';
-const UTIL = 'port_utility_5ICS';
+const ASUP = 'port_anterosuperior_3ICS';
+const ANT = 'port_anterior_5ICS';
+const INF = 'port_inferior_8ICS';
 const RUL = 'lung_upper_lobe_right';
 const RML = 'lung_middle_lobe_right';
 const RLL = 'lung_lower_lobe_right';
 const VEIN = 'middle_lobe_vein';
 const BR = 'middle_lobe_bronchus';
 const ART = 'middle_lobe_artery';
+const VEINS = [VEIN, 'middle_lobe_vein_V4', 'middle_lobe_vein_V5'];
+const STATE_TIMEOUT_MS = 10_000; // T1003: dissection state → engine (shares every 100 ms, poll every 100 ms)
 const FIRE_MS = 2500; // stapler close + fire + open (1.7 s) + margin
-const CAUTERY_TIMEOUT_MS = 30_000; // energy held until the dissection step is accepted
 const TWEEN_MS = 1800; // result tween (config.practice.resultTweenMs) + margin
 const SHORT_MS = 400;
 
@@ -114,30 +116,74 @@ test('practice: full reference run PA01→PA26 is accepted in the 9 guided steps
       expect(await place(page, id, target, sub, port), `${id} → ${target}`).toBe('ok');
       await press(page, ms);
     };
-  // Cautery dissection progress is capped per frame, so a fixed hold is flaky on a loaded machine: hold the energy
-  // until the action is accepted (or the timeout), then release (same rule as scripts/perf-probe.mjs).
-  const cauteryUntil = (aid: string, target: string) => async () => {
-    expect(await place(page, 'cautery', target, undefined, UTIL), `cautery → ${target}`).toBe('ok');
-    await page.evaluate(() => window.__sim.m4?.press(true));
-    await expect.poll(() => isDone(page, aid), { timeout: CAUTERY_TIMEOUT_MS }).toBe(true);
-    await page.evaluate(() => window.__sim.m4?.press(false));
-  };
+  // T1003 (§B4): steps 2–3 layer / free-window / limit actions complete from the T1000 dissection state, driven
+  // here by scripted peanut strokes on the real sample path (same rule as scripts/perf-probe.mjs).
+  const untilDone = (aid: string) =>
+    expect.poll(() => isDone(page, aid), { timeout: STATE_TIMEOUT_MS }).toBe(true);
+  const sheetOverVeins = () =>
+    page.evaluate((vs) => {
+      for (const v of vs) window.__sim.m4?.dissection.scriptStrokes(v, ['sheet'], 0, 1, 6);
+    }, VEINS);
+  /** After the division: brush the whole sheet (every 7th vertex; a new stroke every 20 samples). */
+  const clearRemaining = () =>
+    page.evaluate(() => {
+      const d = window.__sim.m4?.dissection;
+      const p = d?.masks?.mirror.positions[0];
+      if (!d || !p) return;
+      const v = window.__sim.m4?.control.tipPos.clone();
+      if (!v) return;
+      for (let i = 0, n = 1; i < p.length; i += 21, n++) {
+        v.set(p[i] ?? 0, p[i + 1] ?? 0, p[i + 2] ?? 0);
+        d.sample(v, v);
+        if (n % 20 === 0) d.lift();
+      }
+      d.lift();
+    });
   const staple = (target: string, sub: string, port?: string) => async () => {
     await tool('stapler', target, sub, port)();
     await page.waitForTimeout(FIRE_MS);
   };
 
+  const scopeTo = async (port: string): Promise<void> => {
+    expect(await page.evaluate((p) => window.__sim.m3?.moveScope(p), port), `scope → ${port}`).toBe(true);
+    // Occupancy follows the scope on the next frame.
+    await page.waitForFunction((p) => window.__sim.m4?.occupancy.scopePort === p, port);
+  };
   // [action id, how] in the table's order (src/content/practice_actions.json, tests/unit/practice.test.ts SCRIPT).
   const run: [string, () => Promise<unknown>][] = [
     ['PA01', async () => (await inspect(page, RUL), await inspect(page, RML), inspect(page, RLL))],
-    ['PA02', () => retract(page, RUL, RET)],
-    ['PA03', tool('peanut', 'phrenic_nerve_right', undefined, UTIL, SHORT_MS)],
-    ['PA04', cauteryUntil('PA04', 'mediastinal_pleura_hilum')],
-    ['PA05', cauteryUntil('PA05', 'hilar_connective_tissue')],
+    // T912 port roles (steps 2–3): scope in the anterior port, grasper inferior, working instruments anterior-superior.
+    ['PA02', async () => (await scopeTo(ANT), retract(page, RUL, INF))],
+    ['PA03', tool('peanut', 'phrenic_nerve_right', undefined, ASUP, SHORT_MS)],
+    [
+      'PA04',
+      async () => {
+        // §B4: the table's pull (PA02) stops at the intact-fascia reflection limit (0.30).
+        await page.waitForTimeout(TWEEN_MS);
+        const [r, lim] = await page.evaluate(() => [
+          window.__sim.state.retract_hilum,
+          window.__sim.m4?.dissection.limit ?? 0,
+        ]);
+        expect(r, 'retract_hilum at the step-2 limit').toBeLessThanOrEqual(lim + 1e-3);
+        await sheetOverVeins(); // sheet opened over the veins
+        await untilDone('PA04');
+      },
+    ],
+    ['PA05', () => untilDone('PA05')], // the fat under it goes with the same strokes (layer rule)
     ['PA06', async () => (await inspect(page, VEIN), inspect(page, 'pulmonary_vein_tree'))],
-    ['PA07', tool('peanut', VEIN, undefined, UTIL)],
-    ['PA08', () => retract(page, RUL, UTIL)], // retraction swap: frees the posterior port
-    ['PA09', staple(VEIN, 'vascular-curved', RET)],
+    // Sides and behind the trunk → a free window; then the passage click (assist) for the stapler's encircle check.
+    [
+      'PA07',
+      async () => {
+        await page.evaluate((v) => window.__sim.m4?.dissection.scriptStrokes(v), VEIN);
+        await untilDone('PA07');
+        await tool('peanut', VEIN, undefined, ASUP)();
+      },
+    ],
+    ['PA08', () => retract(page, RUL, ASUP)], // retraction hand-off: frees the inferior port
+    ['PA31', () => untilDone('PA31')], // reflection limit 0.55 before the division
+    ['PA09', staple(VEIN, 'vascular-curved', INF)],
+    ['PA32', async () => (await clearRemaining(), untilDone('PA32'))], // Q20: limit ≥ 0.85 → step 4
     [
       'PA10',
       async () => {
@@ -145,43 +191,45 @@ test('practice: full reference run PA01→PA26 is accepted in the 9 guided steps
         await page.evaluate(() =>
           window.__sim.m4?.onNodeRemoved.push((_n, p) => ((window as unknown as Bed).__bed = p.toArray())),
         );
-        await tool('grasper', 'LN_11R', 'ring', UTIL)();
-        await tool('grasper', 'LN_12R', 'ring', UTIL)();
+        await page.evaluate(() => window.__sim.m4?.withdraw()); // the stapler out of the inferior port
+        await scopeTo(INF); // steps 4–9 keep the scope in the inferior port
+        await tool('grasper', 'LN_11R', 'ring', ANT)();
+        await tool('grasper', 'LN_12R', 'ring', ANT)();
         await page.evaluate(() => window.__sim.m4?.withdraw());
       },
     ],
     ['PA11', () => coagulateOoze(page)],
-    ['PA12', async () => (await page.keyboard.press('Shift+KeyG'), retract(page, RML, UTIL))], // UTIL takes two
-    ['PA13', tool('clamp', BR, undefined, UTIL)],
+    ['PA12', async () => (await page.keyboard.press('Shift+KeyG'), retract(page, RML, ANT))], // ANT takes two
+    ['PA13', tool('clamp', BR, undefined, ANT)],
     [
       'PA14',
       async () => {
-        await tool('stapler', BR, 'bronchial', RET)(); // close
+        await tool('stapler', BR, 'bronchial', ASUP)(); // close
         await page.waitForTimeout(SHORT_MS);
       },
     ],
     ['PA15', () => page.keyboard.press('KeyA')],
     ['PA16', async () => (await press(page), page.waitForTimeout(FIRE_MS))],
-    ['PA17', tool('peanut', ART, undefined, UTIL)],
-    ['PA18', staple(ART, 'vascular-leader', RET)],
+    ['PA17', tool('peanut', ART, undefined, ANT)],
+    ['PA18', staple(ART, 'vascular-leader', ASUP)],
     [
       'PA19',
       async () => {
         // The test breath (PA15) re-inflates RUL/RLL for a few seconds: retraction needs the lung down again.
         await page.waitForFunction(() => window.__sim.state.deflate_RUL >= 0.95, null, { timeout: 15_000 });
-        await retract(page, RML, UTIL);
+        await retract(page, RML, ANT);
         await page.waitForTimeout(TWEEN_MS);
       },
     ],
-    ['PA20', staple(RML, 'parenchyma', RET)], // T851: one fire per dotted fissure segment
-    ['PA29', staple(RML, 'parenchyma', RET)],
+    ['PA20', staple(RML, 'parenchyma', ASUP)], // T851: one fire per dotted fissure segment
+    ['PA29', staple(RML, 'parenchyma', ASUP)],
     ['PA21', () => inspect(page, 'bronchial_tree')],
-    ['PA30', staple(RML, 'parenchyma', RET)],
-    ['PA22', staple(RML, 'parenchyma', RET)],
+    ['PA30', staple(RML, 'parenchyma', ASUP)],
+    ['PA22', staple(RML, 'parenchyma', ASUP)],
     ['PA23', () => page.keyboard.press('KeyB')],
     ['PA24', () => page.evaluate(() => window.__sim.m4?.irrigate())], // T842 "Irrigate the field"
     ['PA25', () => page.keyboard.press('KeyA')],
-    ['PA26', tool('sucker', 'bronchial_tree', 'suction', UTIL, SHORT_MS)],
+    ['PA26', tool('sucker', 'bronchial_tree', 'suction', ANT, SHORT_MS)],
   ];
   for (const [id, act] of run) {
     await act();

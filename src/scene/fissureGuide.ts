@@ -184,6 +184,8 @@ export interface FissureGuide {
   next(out: Vector3): boolean;
   /** The next unfired segment (the user's stapler seats on it); null when all are fired. */
   nextSegment(): Segment | null;
+  /** T987b: segment `seg`'s fissure normal (middle lobe → neighbour, ⟂ the segment); null if not a guide segment. */
+  normalOf(seg: Segment): Vector3 | null;
   /** Dots shown: the guide's step, segments left (the stapler snaps to them). */
   readonly active: boolean;
   /** Per frame (after M4): mirror finish.fissureFires onto the segments, step visibility. Allocation-free. */
@@ -498,6 +500,7 @@ export function buildFissureGuide(model: Object3D, eye: Vector3): FissureGuide {
       return seg !== null;
     },
     nextSegment,
+    normalOf: (seg) => normals[segments.indexOf(seg)] ?? null,
     get active() {
       return group.visible && dots.visible;
     },

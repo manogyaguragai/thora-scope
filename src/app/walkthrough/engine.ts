@@ -13,6 +13,7 @@ import type { Picker } from '../../scene/picking';
 import { fissureGuideConfig } from '../../scene/fissureGuide.config';
 import type { FinishState } from '../../sim/actions/finish';
 import type { Guided } from '../../sim/guided';
+import { dissectionConfig } from '../../sim/dissection.config';
 import { getMode, onModeChange } from '../../sim/modes';
 import { walkRate } from '../../sim/walkLock';
 import type { AppState, TweenKey } from '../../sim/state';
@@ -20,6 +21,7 @@ import { ease, TWEEN_KEYS, tweenTo } from '../../sim/state';
 import type { RetrievalBag } from '../../scene/retrievalBag';
 import { setFade } from '../../scene/materials';
 import { updateMorphs } from '../../scene/morphs';
+import { getStumps } from '../../scene/stumps';
 import { setAmbientForView } from '../../scene/lights';
 import type { PipInset } from '../../ui/pip';
 import {
@@ -35,9 +37,10 @@ import {
   setHorizon,
   subjectKey,
 } from './framing';
-import { act, cam, measureNow, placeHold } from './shots';
+import { act, cam, measureNow, placeHold, replayDissect, resetDissectFade, tickReplay } from './shots';
 import type { Clock, ShotCtx } from './shots';
 import { WALK_STEPS } from './steps';
+import { STUMP_PREFIX } from './steps/ports';
 import type {
   Act,
   BedFxApi,
@@ -225,6 +228,7 @@ export function createWalkthrough(deps: WalkDeps): WalkthroughHook {
       if (getMode() === 'guided' && (want === null || want === 'guided')) void seek(state.step);
     }
     const walking = started && getMode() === 'guided' && status !== 'idle';
+    if (walking) tickReplay(); // T1002c: a seek's dissection replay, spread over frames
     const step = status !== 'paused' ? dt * (ff ? W.fastForward : scale) : 0;
     clock += step;
     // m4's own animations follow: frozen while paused, × timeScale (capped) while the walkthrough runs.
@@ -508,6 +512,7 @@ export function createWalkthrough(deps: WalkDeps): WalkthroughHook {
     } else if (shown) {
       hidden.forEach((m, i) => (m.visible = shown?.[i] ?? true));
       shown = null;
+      resetDissectFade(); // T1002c: Practice / Explore see the masks only
     }
   }
 
@@ -519,7 +524,13 @@ export function createWalkthrough(deps: WalkDeps): WalkthroughHook {
   const framer = new Framer(
     {
       picker: deps.picker,
-      meshesOf: deps.meshesOf,
+      // T988c: stump meshes are built after the walkthrough (main.ts buildStumps): looked up in the stumps list, never
+      // through deps.meshesOf (its cache would keep the empty miss from the load-time precache).
+      meshesOf: (n) => {
+        if (!n.startsWith(STUMP_PREFIX)) return deps.meshesOf(n);
+        const st = getStumps()?.list.find((x) => x.mesh.name === n);
+        return st ? [st.mesh] : [];
+      },
       points(s) {
         if ('fissure' in s) {
           const fg = sim().fissure;
@@ -675,6 +686,16 @@ export function createWalkthrough(deps: WalkDeps): WalkthroughHook {
       tweenTo(state, DRIFT.key, DRIFT.to, 0);
     hideForWalk(true);
     settleGeometry(); // T874: the holds, the scope aim and the first beat's framing read the rebuilt pose
+    // T1002: the fascia opened in earlier steps, replayed on the real dissection path (masks, vein freedom, limit),
+    // spread over the next frames (T1002c: the seek itself stays fast); once the vein is divided the next step hides
+    // both layers, so nothing is replayed. The clear fade (step 3's last dissection beat) starts over.
+    resetDissectFade();
+    replayDissect(
+      S,
+      divided.includes(dissectionConfig.dividedVein)
+        ? []
+        : STEPS.slice(0, n).flatMap((x) => x.end.dissect ?? []),
+    );
     const node = [...specimens].reverse().find((x) => TARGET_BY_ID.get(x) && x.startsWith('LN_'));
     c.bedNode = node ?? null;
     bed.fromArray(TARGET_BY_ID.get(node ?? '')?.point ?? [0, 0, 0]);
@@ -692,7 +713,14 @@ export function createWalkthrough(deps: WalkDeps): WalkthroughHook {
       aimRig(s, st.scopePort, at, s.depth);
     }
     m4.occupancy.scopePort = s.port.id;
-    for (const h of n > 0 ? ((STEPS[n - 1] as WalkStep).end.holds ?? []) : []) placeHold(S, h.port, h.target);
+    for (const h of n > 0 ? ((STEPS[n - 1] as WalkStep).end.holds ?? []) : [])
+      placeHold(
+        S,
+        h.port,
+        h.target,
+        W.reach.scopeSeesSeek.includes(st.step),
+        W.reach.eyeAt[`seek:${st.step}`],
+      );
     m3.syncScope();
   }
 

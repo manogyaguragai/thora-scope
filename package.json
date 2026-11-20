@@ -13,7 +13,9 @@
     "test:e2e": "playwright test",
     "perf:probe": "node scripts/perf-probe.mjs",
     "check:paraphrase": "node scripts/check-paraphrase.mjs",
-    "assets:optimize": "node scripts/optimize-assets.mjs",
+    "assets:optimize": "node scripts/optimize-assets.mjs && node scripts/build-packs.mjs",
+    "assets:packs": "node scripts/build-packs.mjs",
+    "assets:extract-base": "node scripts/extract-base.mjs",
     "check": "npm run lint && npm run build && CI_STRICT=1 npm test && npm run test:e2e && PERF_NO_BUILD=1 npm run perf:probe"
   },
   "dependencies": {

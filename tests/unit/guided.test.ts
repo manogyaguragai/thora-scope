@@ -213,7 +213,7 @@ describe('keybindings', () => {
 describe('T860 guided walkthrough step data (src/app/walkthrough/steps)', () => {
   test('every guided step has a timeline; beats name known tools, targets and ports', () => {
     const tools = new Set(SLOTS.map((t) => t.id).concat('bag', 'chestTube'));
-    const ports = new Set(STEPS.map((s) => s.port).concat('port_retraction_8ICS', 'port_camera_8ICS'));
+    const ports = new Set(STEPS.map((s) => s.port).concat('port_anterosuperior_3ICS', 'port_inferior_8ICS'));
     expect(WALK_STEPS.map((s) => s.step)).toEqual(STEPS.map((s) => s.step));
     const s7 = WALK_STEPS.find((s) => s.step === 7);
     expect(s7?.beats.filter((b) => b.act?.k === 'segment')).toHaveLength(FISSURE_SEGMENTS);

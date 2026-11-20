@@ -72,6 +72,24 @@ describe('T824 procedural tissue detail atlas', () => {
     expect(mean[3] ?? 0).toBeLessThan(200); // masks are sparse-ish, not solid
   });
 
+  // T901 (HILUM_SLICE_A §A1): fat + bronchus albedo and masks fade in over several texels (no hard-edged blotches).
+  // Before T901: fat albedo 101 / mask 249, bronchus mask 166 per texel.
+  it.each(['fat', 'bronchus'] as const)('%s: albedo and mask have no hard edges', (f) => {
+    const l = FAMILIES.indexOf(f);
+    const n = S * S;
+    for (const c of [2, 3]) {
+      let worst = 0;
+      for (let y = 0; y < S; y++)
+        for (let x = 0; x < S; x++) {
+          const a = data[(l * n + y * S + x) * 4 + c] ?? 0;
+          const r = data[(l * n + y * S + ((x + 1) % S)) * 4 + c] ?? 0;
+          const d = data[(l * n + ((y + 1) % S) * S + x) * 4 + c] ?? 0;
+          worst = Math.max(worst, Math.abs(a - r), Math.abs(a - d));
+        }
+      expect(worst, `${f} channel ${c}: max texel step`).toBeLessThanOrEqual(40);
+    }
+  });
+
   it('builds a mip-mapped repeat-wrapped array texture and a GLSL chunk with the phase-2 entry points', () => {
     const tex = buildTissueDetailTexture();
     expect(tex.image.depth).toBe(FAMILIES.length);

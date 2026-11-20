@@ -197,6 +197,15 @@ export class ComplicationController {
     return out;
   }
 
+  /** T923: a vein chain stretched past its limit (veinChain.config overstretch) tears: minor over-traction bleed at
+   *  `point` + the tear toast (the same requests as an over-traction tear). Event time. */
+  overStretch(target: string, point: PointLike): ComplicationRequest[] {
+    return [
+      this.startBleed(target, point, 'minor', 'over-traction', this.clock()),
+      { type: 'toast', key: 'complication.tear' },
+    ];
+  }
+
   /** T844: small expected ooze from a node bed at `point` (the wiring calls it once the node is out). */
   startOoze(target: string, point: PointLike | null): ComplicationRequest {
     return this.startBleed(target, point, 'minor', 'node-bed', this.clock());

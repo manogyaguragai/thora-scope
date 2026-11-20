@@ -22,6 +22,8 @@ import { ComplicationController } from '../sim/complications';
 import type { ComplicationInput, ComplicationRequest, VitalsKey } from '../sim/complications';
 import { getMode, onModeChange } from '../sim/modes';
 import { PracticeEngine } from '../sim/practice';
+import { createDissectionProgress } from '../sim/practiceGates';
+import { practiceGatesConfig } from '../sim/practiceGates.config';
 import type { PracticeAttempt, PracticeEvent } from '../sim/practice';
 import type { ActionKind } from '../sim/practiceActions';
 import { scoreRun } from '../sim/scoring';
@@ -63,6 +65,7 @@ export interface M5 {
 
 const P = config.practice;
 const HOLD = 'debrief';
+const HILUM: TweenKey = 'retract_hilum'; // T1003: a table pull on it never passes the reflection limit (§B4)
 const UNDERSIDE = 'stump_above_stapler_confirmed'; // underside-check flag: M4's final fissure fire needs it (finish.ts)
 const mmss = (s: number): string => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
@@ -89,6 +92,10 @@ export function wireM5(ctx: M5Context): M5 {
   let shownSec = -1;
   let debriefTimer = 0;
   let suctionWas = false;
+  // T1003 (§B4): the T1000 dissection state read for the engine's state-completed actions (one record, reused).
+  const progress = createDissectionProgress();
+  let seenStrokes = -1;
+  let pollAcc = 0;
 
   // Practice bar.
   const bar = document.createElement('div');
@@ -140,6 +147,24 @@ export function wireM5(ctx: M5Context): M5 {
       engine.attempt({ tool, subOption, target: null, port: m4.occupancy.activePort, kind });
   };
 
+  /** T1003: dissection state → engine (shares only when new strokes were painted; limit + free window are cheap). */
+  function observeDissection(): void {
+    if (!engine || engine.finished) return;
+    const dis = m4.dissection;
+    const mir = dis.masks?.mirror;
+    if (mir && dis.strokes !== seenStrokes) {
+      seenStrokes = dis.strokes;
+      progress.sheetShare = mir.veinShare(0);
+      progress.fatShare = mir.veinShare(1);
+    }
+    const f = dis.freedom;
+    let free = false;
+    if (f) for (let v = 0; v < f.veinCount && !free; v++) free = f.hasWindow(v);
+    progress.freeWindow = free;
+    progress.limit = dis.limit;
+    engine.observe(progress);
+  }
+
   function hint(): void {
     if (!engine) return;
     const h = engine.hint()[0];
@@ -151,7 +176,8 @@ export function wireM5(ctx: M5Context): M5 {
     if (e.type === 'action') {
       const r = e.result;
       if (r.state)
-        for (const [k, v] of Object.entries(r.state)) tweenTo(state, k as TweenKey, v, P.resultTweenMs);
+        for (const [k, v] of Object.entries(r.state))
+          tweenTo(state, k as TweenKey, k === HILUM ? Math.min(v, m4.dissection.limit) : v, P.resultTweenMs);
       for (const f of r.flags ?? []) m4.flags.add(f);
       // Hands inspect of the stump from below is the underside check the final fissure fire needs.
       if (r.flags?.includes(UNDERSIDE)) m4.finish.undersideConfirmed = true;
@@ -297,11 +323,18 @@ export function wireM5(ctx: M5Context): M5 {
     scopeMoves = engine.actions.some((a) => a.action === 'move-scope');
     m4.gate = gate;
     m4.bleedNear = (p) => comp?.bleedNear(p) ?? false;
+    // T923: a vein drawn past its stretch limit tears: the existing bleed + an over-traction complication.
+    m4.onOverstretch = (name, p) => {
+      if (engine && comp && !engine.finished) apply(comp.overStretch(name, p.clone()));
+    };
     coagulated = 0;
     msg.textContent = '';
     vitalsEl.textContent = '';
     vitals = null;
     suctionWas = false;
+    seenStrokes = -1;
+    progress.sheetShare = progress.fatShare = 0;
+    pollAcc = 0;
     showStatus();
     showStep();
     bar.hidden = false;
@@ -311,6 +344,7 @@ export function wireM5(ctx: M5Context): M5 {
     window.clearTimeout(debriefTimer);
     m4.gate = null;
     m4.bleedNear = null;
+    m4.onOverstretch = null;
     engine = null;
     comp = null;
     redden = 0;
@@ -377,6 +411,10 @@ export function wireM5(ctx: M5Context): M5 {
       input.coagAt = on && tool === 'cautery' && m4.contact ? m4.contactPoint : null;
       if (input.suction && !suctionWas) observe('suction', 'sucker', 'suction');
       suctionWas = input.suction;
+      if ((pollAcc += dt) >= practiceGatesConfig.pollMs) {
+        pollAcc = 0;
+        observeDissection();
+      }
       const torn = comp.update(dt / 1000, input);
       if (torn) apply(torn);
       // T822: cautery seals small bleeds; on a major vessel injury it says what works instead (once per contact).

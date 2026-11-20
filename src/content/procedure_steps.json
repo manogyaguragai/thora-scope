@@ -1,5 +1,5 @@
 {
-  "$comment": "Step table (docs/MODEL_INTEGRATION.md). Hilum hidden sets are derived from src/content/anatomy.json (divideStep / clearStep / dissectStep / removedAfterStep / hidden) in src/sim/steps.ts; `hidden` here lists extra non-manifest nodes only. aimAtHilum: the step's scope view is aimed from `port` at the reference camera's hilar target (src/scene/cameras.ts). Missing state keys tween to 0. Aimed steps may name a camera the glb lacks (cam_5_RML_bronchus): aimStepPoses adds it.",
+  "$comment": "Step table (docs/MODEL_INTEGRATION.md). Hilum hidden sets are derived from src/content/anatomy.json (divideStep / clearStep / dissectStep / removedAfterStep / hidden) in src/sim/steps.ts; `hidden` here lists extra non-manifest nodes only, plus (T988b) hilar_fill_tissue from step 4: the v10 dissect layer 2 has no `structures` entry (its clearing is mask-driven, T1000), yet the vein is divided and the remaining fascia cleared by the end of step 3 (HILUM_SLICE_B §B4), so it no longer covers the bronchus, nodes and artery. aimAtHilum: the step's scope view is aimed from `port` at the reference camera's hilar target (src/scene/cameras.ts). Missing state keys tween to 0. Aimed steps may name a camera the glb lacks (cam_5_RML_bronchus): aimStepPoses adds it.",
   "version": "v3+anatomy.json",
   "fps": 24,
   "heart_rate_bpm": 75,
@@ -45,7 +45,7 @@
       "camera": "cam_1_inspection",
       "lens_mm": 18.0,
       "sensor_width_mm": 36,
-      "port": "port_camera_8ICS",
+      "port": "port_inferior_8ICS",
       "scope_angle_deg": 29.7,
       "state": {
         "deflate_RUL": 1.0,
@@ -64,7 +64,7 @@
       "camera": "cam_2_anterior_hilum",
       "lens_mm": 20.0,
       "sensor_width_mm": 36,
-      "port": "port_utility_5ICS",
+      "port": "port_anterior_5ICS",
       "scope_angle_deg": 29.4,
       "state": {
         "deflate_RUL": 1.0,
@@ -84,7 +84,7 @@
       "camera": "cam_3_RML_vein_zoom",
       "lens_mm": 28.0,
       "sensor_width_mm": 36,
-      "port": "port_utility_5ICS",
+      "port": "port_anterior_5ICS",
       "scope_angle_deg": 26.0,
       "state": {
         "deflate_RUL": 1.0,
@@ -104,7 +104,7 @@
       "camera": "cam_4_bronchus_nodes",
       "lens_mm": 26.0,
       "sensor_width_mm": 36,
-      "port": "port_utility_5ICS",
+      "port": "port_anterior_5ICS",
       "scope_angle_deg": 44.3,
       "state": {
         "deflate_RUL": 1.0,
@@ -114,7 +114,7 @@
         "retract_RML_lateral": 0.0,
         "retract_fissure": 0.0
       },
-      "hidden": [],
+      "hidden": ["hilar_fill_tissue"],
       "aimAtHilum": true
     },
     {
@@ -124,7 +124,7 @@
       "camera": "cam_5_RML_bronchus",
       "lens_mm": 26.0,
       "sensor_width_mm": 36,
-      "port": "port_utility_5ICS",
+      "port": "port_anterior_5ICS",
       "scope_angle_deg": 44.3,
       "state": {
         "deflate_RUL": 1.0,
@@ -134,7 +134,7 @@
         "retract_RML_lateral": 1.0,
         "retract_fissure": 0.0
       },
-      "hidden": [],
+      "hidden": ["hilar_fill_tissue"],
       "aimAtHilum": true
     },
     {
@@ -144,17 +144,17 @@
       "camera": "cam_5_RML_arteries",
       "lens_mm": 28.0,
       "sensor_width_mm": 36,
-      "port": "port_utility_5ICS",
+      "port": "port_anterior_5ICS",
       "scope_angle_deg": 28.4,
       "state": {
         "deflate_RUL": 1.0,
         "deflate_RML": 1.0,
         "deflate_RLL": 1.0,
-        "retract_hilum": 0.0,
+        "retract_hilum": 1.0,
         "retract_RML_lateral": 0.0,
         "retract_fissure": 1.0
       },
-      "hidden": [],
+      "hidden": ["hilar_fill_tissue"],
       "aimAtHilum": true
     },
     {
@@ -164,7 +164,7 @@
       "camera": "cam_6_fissures",
       "lens_mm": 20.0,
       "sensor_width_mm": 36,
-      "port": "port_camera_8ICS",
+      "port": "port_inferior_8ICS",
       "scope_angle_deg": 30.6,
       "state": {
         "deflate_RUL": 1.0,
@@ -174,16 +174,16 @@
         "retract_RML_lateral": 0.0,
         "retract_fissure": 1.0
       },
-      "hidden": []
+      "hidden": ["hilar_fill_tissue"]
     },
     {
       "step": 8,
-      "label": "Step 8 - Bag the middle lobe and remove it through the access incision",
+      "label": "Step 8 - Bag the middle lobe and remove it through the anterior port",
       "start_frame": 1216,
       "camera": "cam_6_fissures",
       "lens_mm": 20.0,
       "sensor_width_mm": 36,
-      "port": "port_camera_8ICS",
+      "port": "port_inferior_8ICS",
       "scope_angle_deg": 30.6,
       "state": {
         "deflate_RUL": 1.0,
@@ -193,7 +193,7 @@
         "retract_RML_lateral": 1.0,
         "retract_fissure": 0.0
       },
-      "hidden": []
+      "hidden": ["hilar_fill_tissue"]
     },
     {
       "step": 9,
@@ -202,7 +202,7 @@
       "camera": "cam_7_reinflation",
       "lens_mm": 18.0,
       "sensor_width_mm": 36,
-      "port": "port_camera_8ICS",
+      "port": "port_inferior_8ICS",
       "scope_angle_deg": 29.9,
       "state": {
         "deflate_RUL": 0.0,
@@ -212,7 +212,7 @@
         "retract_RML_lateral": 0.0,
         "retract_fissure": 0.0
       },
-      "hidden": []
+      "hidden": ["hilar_fill_tissue"]
     }
   ],
   "layer_groups": {
@@ -290,9 +290,9 @@
       "vagus_nerve_right"
     ],
     "Ports": [
-      "port_camera_8ICS",
-      "port_retraction_8ICS",
-      "port_utility_5ICS"
+      "port_inferior_8ICS",
+      "port_anterosuperior_3ICS",
+      "port_anterior_5ICS"
     ],
     "Pulmonary_arteries": [
       "arteries_left_intrapulm"

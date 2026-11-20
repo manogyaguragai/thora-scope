@@ -8,36 +8,37 @@
 // T885a (critic r1): the horizontal fissure follows the same inset pattern (band glow, no ghost wash); the lower lobe
 // glows in the middle-lobe view (from every port its own framing is lens-on-lobe); the phrenic nerve has no ghost.
 import type { WalkStep } from '../types';
-import { CAM, PHRENIC, RLL, RML, RUL, UTIL } from './ports';
+import { INF, PHRENIC, RLL, RML, RUL, ANT } from './ports';
 
 const H = { fissure: 'horizontal' } as const;
 const O = { fissure: 'oblique' } as const;
 
 export const step01: WalkStep = {
   step: 1,
-  scopePort: CAM,
+  scopePort: INF,
   beats: [
     {
       id: 'rul',
       kind: 'working',
       pause: true,
-      cam: { k: 'scopePort', port: CAM, subject: RML },
+      cam: { k: 'scopePort', port: INF, subject: RML },
       glow: RUL,
       inset: 'lungs',
-      say: "Upper lobe, seen from outside (inset). Collapsed, it lies behind the middle lobe (the wedge on the right of the view) and the lower lobe, out of the scope's sight.",
+      // T988b: one line shorter (a five-line caption shrank the inset below the PiP's height).
+      say: "Upper lobe, seen from outside (inset). Collapsed, it lies behind the middle and lower lobes, mostly out of the scope's sight.",
     },
     {
       id: 'rml',
       kind: 'working',
       pause: true,
-      cam: { k: 'scopePort', port: CAM, subject: RML },
+      cam: { k: 'scopePort', port: INF, subject: RML },
       say: 'The middle lobe, the small wedge in front: this is the lobe the operation removes.',
     },
     {
       id: 'rll',
       kind: 'working',
       pause: true,
-      cam: { k: 'scopePort', port: CAM, subject: RML },
+      cam: { k: 'scopePort', port: INF, subject: RML },
       glow: RLL,
       say: 'The lower lobe, the largest, now fills the view (a faint glow along its edge); it rests back on the diaphragm.',
     },
@@ -45,7 +46,7 @@ export const step01: WalkStep = {
       id: 'horizontal',
       kind: 'working',
       pause: true,
-      cam: { k: 'scopePort', port: CAM, subject: RML },
+      cam: { k: 'scopePort', port: INF, subject: RML },
       glow: H,
       inset: 'lungs',
       say: 'Horizontal fissure, seen from outside (inset): the cleft between the upper and the middle lobe. Inside, it lies hidden behind the middle lobe.',
@@ -54,7 +55,7 @@ export const step01: WalkStep = {
       id: 'oblique',
       kind: 'working',
       pause: true,
-      cam: { k: 'scopePort', port: CAM, subject: RML },
+      cam: { k: 'scopePort', port: INF, subject: RML },
       glow: O,
       inset: 'lungs',
       say: 'Oblique fissure, seen from outside (inset): it runs down and back between the middle and lower lobes. Inside, only its edge shows.',
@@ -63,9 +64,9 @@ export const step01: WalkStep = {
       id: 'phrenic',
       kind: 'working',
       pause: true,
-      cam: { k: 'scopePort', port: UTIL, subject: PHRENIC },
+      cam: { k: 'scopePort', port: ANT, subject: PHRENIC },
       say: 'The phrenic nerve runs down over the pericardium in front of the hilum. It is kept safe throughout.',
     },
   ],
-  end: { finish: {}, state: {}, scopePort: UTIL },
+  end: { finish: {}, state: {}, scopePort: ANT },
 };

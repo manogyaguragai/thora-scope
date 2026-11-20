@@ -5,6 +5,7 @@
 import { loadQualityChoice, saveQualityChoice } from '../core/adaptiveResolution';
 import { CREDITS, CREDITS_PREFIX } from '../content/credits';
 import { config } from '../core/config';
+import { STAPLER_WHEEL } from '../core/keybindings';
 import type { KeyBinding } from '../core/keybindings';
 import type { QualityName } from '../core/quality';
 import './help.css';
@@ -54,6 +55,7 @@ export const MOUSE_BINDINGS: readonly HelpRow[] = [
   { keys: ['Left-click'], label: 'Tool: snap the tip to a structure' },
   { keys: ['Right-click'], label: 'Tool: park it where it is (select it again to move it)' },
   { keys: ['Wheel'], label: 'Tool: insert / withdraw depth' },
+  { keys: [...STAPLER_WHEEL.keys], label: STAPLER_WHEEL.label }, // T971
   { keys: ['Left-click', 'hold'], label: 'Tool: close jaws / fire / activate' },
 ];
 

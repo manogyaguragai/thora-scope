@@ -127,10 +127,38 @@ test('applyPixelRatio only touches the renderer when the ratio changes', () => {
   expect(r.setPixelRatio).toHaveBeenCalledTimes(1);
 });
 
-test('nextLowerPreset walks high → medium → low → null', () => {
+test('nextLowerPreset walks ultra → high → medium → low → null', () => {
+  expect(nextLowerPreset('ultra')).toBe('high');
   expect(nextLowerPreset('high')).toBe('medium');
   expect(nextLowerPreset('medium')).toBe('low');
   expect(nextLowerPreset('low')).toBeNull();
+});
+
+describe('per-tier resolution floor (T950)', () => {
+  test('each tier floors at its own minRatio, rising Low → Ultra', () => {
+    const floors = config.quality.order.map((q) => config.quality.presets[q].minRatio);
+    expect(floors).toEqual([...floors].sort((a, b) => a - b));
+    expect(floors[0]).toBe(C.minRatio);
+    for (const q of config.quality.order) {
+      const p = config.quality.presets[q];
+      const a = new AdaptiveResolution(p.maxPixelRatio);
+      a.setMaxRatio(p.maxPixelRatio, p.minRatio);
+      expect(a.minRatio).toBe(Math.min(p.minRatio, a.ratio));
+      run(a, 60_000, () => 50); // sustained slow: steps to the floor, never below
+      expect(a.ratio).toBe(Math.min(p.minRatio, p.maxPixelRatio));
+    }
+  });
+
+  test('the floor never exceeds the ceiling (dpr 1 on Ultra) and survives setLocked / dpr changes', () => {
+    const a = new AdaptiveResolution(1);
+    a.setMaxRatio(1, config.quality.presets.ultra.minRatio);
+    expect(a.minRatio).toBe(1);
+    a.setMaxRatio(0.8);
+    expect(a.minRatio).toBe(0.8);
+    a.setMaxRatio(1.5);
+    a.setLocked(false);
+    expect(a.minRatio).toBe(config.quality.presets.ultra.minRatio);
+  });
 });
 
 describe('quality choice persistence', () => {
@@ -145,7 +173,7 @@ describe('quality choice persistence', () => {
     expect(loadQualityChoice()).toEqual({ preset: null, locked: false });
     saveQualityChoice({ preset: 'low', locked: true });
     expect(loadQualityChoice()).toEqual({ preset: 'low', locked: true });
-    store.set(config.quality.storageKey, '{"preset":"ultra","locked":"yes"}');
+    store.set(config.quality.storageKey, '{"preset":"extreme","locked":"yes"}');
     expect(loadQualityChoice()).toEqual({ preset: null, locked: false });
   });
 

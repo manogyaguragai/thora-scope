@@ -20,6 +20,9 @@ export const highlightConfig = {
     strength: 0.07, // T884: 0.14 read as a white halo
     soft: 0.35, // |n·v| at which the shell reaches full strength (0 at its outer edge: soft falloff outward)
   },
+  /** T985b: pickOnly structures (phrenic nerve, SVC under mediastinal_surface): extra lift over the cover (it lies
+   *  up to a few mm deep, nodeRolesConfig.coverMaxDistM) and a soft face-on fill so the covered course reads as a band. */
+  pickOnly: { liftM: 0.003, fill: 0.18 },
   fissure: {
     bandM: 0.003, // half-width of the glowing strip round the guide path (step-7 pose), soft to its edge
     /** T888: the weight is baked this wide; the scope view thresholds it back to bandM (uShape.x), the outside-view

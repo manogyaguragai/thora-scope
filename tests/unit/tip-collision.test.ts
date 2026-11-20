@@ -128,18 +128,18 @@ describe('T850 tip collision', () => {
 
 describe('T850 insert via / park', () => {
   const PORTS = [
-    { id: 'port_camera_8ICS', pleura: { x: 0, y: 0, z: 0 } },
-    { id: 'port_retraction_8ICS', pleura: { x: 0, y: 0, z: 0 } },
-    { id: 'port_utility_5ICS', pleura: { x: 0, y: 0, z: 0 } },
+    { id: 'port_inferior_8ICS', pleura: { x: 0, y: 0, z: 0 } },
+    { id: 'port_anterosuperior_3ICS', pleura: { x: 0, y: 0, z: 0 } },
+    { id: 'port_anterior_5ICS', pleura: { x: 0, y: 0, z: 0 } },
   ];
   test('refusal: own port ok, full, practice not-allowed, unknown', () => {
     const o = new PortOccupancy(PORTS);
-    o.moveScope('port_camera_8ICS');
-    o.insert('grasper', 'port_utility_5ICS');
-    expect(o.insertRefusal('port_utility_5ICS')).toBe('');
-    expect(o.insertRefusal('port_camera_8ICS')).toBe('full');
-    expect(o.insertRefusal('port_retraction_8ICS')).toBe('');
-    expect(o.insertRefusal('port_retraction_8ICS', ['port_utility_5ICS'])).toBe('not-allowed');
+    o.moveScope('port_inferior_8ICS');
+    o.insert('grasper', 'port_anterior_5ICS');
+    expect(o.insertRefusal('port_anterior_5ICS')).toBe('');
+    expect(o.insertRefusal('port_inferior_8ICS')).toBe('full');
+    expect(o.insertRefusal('port_anterosuperior_3ICS')).toBe('');
+    expect(o.insertRefusal('port_anterosuperior_3ICS', ['port_anterior_5ICS'])).toBe('not-allowed');
     expect(o.insertRefusal('nope')).toBe('unknown');
     expect(I.insertOrder).toEqual(PORTS.map((p) => p.id));
   });

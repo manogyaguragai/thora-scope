@@ -45,6 +45,7 @@ interface Structure {
   group: string;
   lobe?: string;
   divideStep?: number;
+  centreline?: unknown; // T923: a chain-rendered vein
 }
 type Manifest = Readonly<Record<string, Structure>>;
 type MorphList = (BufferAttribute | InterleavedBufferAttribute)[];
@@ -652,6 +653,8 @@ export interface Split {
   patchR: number;
   radius: number;
   cut: DivideMode | null;
+  /** T923: a chain vein: whole and self-drawn while shown (its division is the chain split, veinChain.ts). */
+  chain: boolean;
   divided: boolean;
   carried: boolean;
   /** T886 short-trunk pair: once divided, its specimen side (distal piece + cap + the branches it carries) shifts
@@ -852,7 +855,10 @@ export function buildStumps(
     cap.visible = false;
     distal.add(cap);
     cap.matrixAutoUpdate = false;
-    segment.layers.set(STUMPS.split.layer); // the pieces draw it from now on
+    // T923: a chain vein (manifest `centreline`) draws itself while shown (the vein-chain shader splits it at the
+    // fire); its pieces only stand in once guided visibility hides it (later steps).
+    const chain = st[segName]?.centreline !== undefined;
+    if (!chain) segment.layers.set(STUMPS.split.layer); // the pieces draw it from now on
     // Piece influences follow the undivided tree's (always shown with its group), else the segment's own.
     let topName = parentName;
     while (parentOf.has(topName)) topName = parentOf.get(topName) as string;
@@ -893,6 +899,7 @@ export function buildStumps(
       patchR,
       radius: plan.cap.radius / STUMPS.cap.radiusK,
       cut: null,
+      chain,
       divided: false,
       carried: false,
       retract: null,
@@ -974,6 +981,12 @@ export function buildStumps(
       const segV = s.segment.visible;
       const topV = shownChain(s.top);
       const anc = s.parent;
+      if (s.chain && segV) {
+        s.carried = s.divided = false;
+        s.shift = null;
+        s.proximal.visible = s.distal.visible = s.cap.visible = false;
+        continue;
+      }
       s.carried = anc !== null && (anc.divided || anc.carried);
       s.divided = !s.carried && (s.cut !== null || (!segV && topV));
       s.shift = s.divided ? s.retract : s.carried ? (anc?.shift ?? null) : null;

@@ -17,25 +17,21 @@ const SETTLE_MS = 1000; // > one __perf sample period, so sampled stats are fres
 const ORBIT_MS = 3000;
 const ORBIT_STEPS = 60;
 const ORBIT_RADIUS_PX = 200;
-// PERF_QUALITY=low|medium|high adds ?quality= (default: the device check, which picks low on SwiftShader).
+// PERF_QUALITY=low|medium|high|ultra adds ?quality= (T950: run once per tier). Default: the device check + the
+// loading benchmark (T950; its console line is recorded as `benchmark`).
 const QUALITY = process.env.PERF_QUALITY ?? '';
 const VIEWPORT = { width: 1280, height: 720 };
 // Same as playwright.config.ts.
-// Real GPU via ANGLE/Vulkan; PERF_SWIFTSHADER=1 forces software GL.
+// Real GPU via ANGLE/OpenGL (Chromium 1248+ has no WebGL2 on ANGLE/Vulkan here); PERF_SWIFTSHADER=1 forces software GL.
 const CHROMIUM_ARGS = process.env.PERF_SWIFTSHADER
   ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']
-  : [
-      '--use-angle=vulkan',
-      '--enable-features=Vulkan',
-      '--enable-unsafe-swiftshader',
-      '--ignore-gpu-blocklist',
-    ];
+  : ['--use-angle=gl', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
 
 const MB = 1024 * 1024;
 const PERF_P95 = 0.95; // same quantile as config.perf.p95
-const PRACTICE_RUNS = 3;
+const PRACTICE_RUNS = Number(process.env.PERF_PRACTICE_RUNS ?? 3); // 0 = guided/scope phases only (T950 tier runs)
 const HEAP_BUDGET_PCT = 10; // CONTEXT §6.10: JS heap growth over 3 full practice runs
-const GL = process.env.PERF_SWIFTSHADER ? 'SwiftShader' : 'real GPU (ANGLE/Vulkan)';
+const GL = process.env.PERF_SWIFTSHADER ? 'SwiftShader' : 'real GPU (ANGLE/OpenGL)';
 const NOTE = process.env.PERF_SWIFTSHADER
   ? 'Headless SwiftShader: fps, frame times and long frames are NOT representative of real hardware.'
   : 'Headless Chromium on the real GPU, driven by a test script (page.evaluate round-trips, GC calls): fps, frame times and long frames are NOT representative of a user session.';
@@ -149,21 +145,23 @@ const summarise = (phases) =>
     Object.entries(phases).map(([k, { dts, ...p }]) => [k, { ...p, frameTimeP95Ms: p95(dts) }]),
   );
 
+let benchmarkLine = ''; // T950 '[quality] benchmark …' console line (default tier selection only)
 function watchErrors(page, errors) {
   page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.text().startsWith('[quality]') && (benchmarkLine ||= m.text()));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 }
 
 // ── Practice run: the reference sequence PA01→PA26 (same as tests/e2e/practice.spec.ts) + one complication ──
-const RET = 'port_retraction_8ICS';
-const UTIL = 'port_utility_5ICS';
+const ASUP = 'port_anterosuperior_3ICS';
+const INF = 'port_inferior_8ICS';
+const ANT = 'port_anterior_5ICS';
 const RUL = 'lung_upper_lobe_right';
 const RML = 'lung_middle_lobe_right';
 const RLL = 'lung_lower_lobe_right';
 const FIRE_MS = 2500; // stapler close + fire + open + margin
-// Layer dissection (needs tip contact): held until the engine accepts it. Progress is dt-capped (config.actions
-// .maxDtMs), so a fixed hold (practice.spec's 3.5 s) is too short on the slower ?perf SwiftShader page.
-const CAUTERY_TIMEOUT_MS = 30_000;
+// T1003: steps 2–3 state actions (layers, free window, limit) complete from the dissection state: waited for.
+const STATE_TIMEOUT_MS = 15_000;
 const TWEEN_MS = 1800; // practice result tween + margin
 const SHORT_MS = 400;
 const BLEED_MS = 3000; // complication phase: ooze + view reddening on screen
@@ -177,8 +175,9 @@ const VEIN_TREE = hilum('veins', (s) => s.danger === 'major');
 const BRONCHUS = hilum('airway', (s) => s.divideStep !== undefined);
 const AIRWAY_TREE = hilum('airway', (s) => s.danger === 'major');
 const ARTERY = hilum('arteries', (s) => s.divideStep !== undefined);
-const PLEURA = hilum('softTissue', (s) => s.dissectStep === 2);
-const STRANDS = hilum('softTissue', (s) => s.dissectStep === 3);
+const VEINS = Object.entries(ANATOMY.structures)
+  .filter(([, s]) => s.group === 'veins' && s.lobe === 'RML')
+  .map(([n]) => n);
 
 function practiceSteps(page) {
   // Same helpers/flow as tests/e2e/practice.spec.ts: every placement must return 'ok'.
@@ -213,15 +212,40 @@ function practiceSteps(page) {
     press(),
     sleep(FIRE_MS)
   );
-  const dissect = async (tool, target, ms, sub) => (await place(tool, target, sub, UTIL), press(ms));
-  const cauterise = async (id, target) => {
-    await place('cautery', target, undefined, UTIL);
-    await page.evaluate(() => window.__sim.m4?.press(true));
-    await page
-      .waitForFunction((a) => window.__sim.m5?.engine?.isDone(a), id, { timeout: CAUTERY_TIMEOUT_MS })
-      .catch(() => {}); // not accepted → reported by practiceRun with the engine errors
-    await page.evaluate(() => window.__sim.m4?.press(false));
+  const dissect = async (tool, target, ms, sub, port = ANT) => (
+    await place(tool, target, sub, port),
+    press(ms)
+  );
+  // T912: steps 2–3 put the scope in the anterior port; steps 4–9 bring it back to the inferior port.
+  const scopeTo = async (p) => {
+    if (!(await page.evaluate((x) => window.__sim.m3?.moveScope(x), p))) throw new Error(`scope → ${p}`);
+    await page.waitForFunction((x) => window.__sim.m4?.occupancy.scopePort === x, p);
   };
+  // T1003 (§B4): scripted peanut strokes on the real sample path (as tests/e2e/practice.spec.ts), then wait for the
+  // engine to see the state (not accepted → reported by practiceRun with the engine errors).
+  const untilDone = (id) =>
+    page
+      .waitForFunction((a) => window.__sim.m5?.engine?.isDone(a), id, { timeout: STATE_TIMEOUT_MS })
+      .catch(() => {});
+  const sheetOverVeins = () =>
+    page.evaluate((vs) => {
+      for (const v of vs) window.__sim.m4?.dissection.scriptStrokes(v, ['sheet'], 0, 1, 6);
+    }, VEINS);
+  const clearRemaining = () =>
+    page.evaluate(async () => {
+      const d = window.__sim.m4?.dissection;
+      const p = d?.masks?.mirror.positions[0];
+      const v = window.__sim.m4?.control.tipPos.clone();
+      if (!d || !p || !v) return;
+      for (let i = 0, n = 1; i < p.length; i += 21, n++) {
+        v.set(p[i], p[i + 1], p[i + 2]);
+        d.sample(v, v);
+        if (n % 20 === 0) d.lift();
+        // T1000c: a frame every 100 samples (each mask stroke scans the whole layer): no single long frame.
+        if (n % 100 === 0) await new Promise((r) => requestAnimationFrame(r));
+      }
+      d.lift();
+    });
   // One complication (after the vein fire, stapler still in hand): a fire on a danger structure → bleed.
   const complication = async () => {
     const r = await page.evaluate((n) => window.__sim.m5?.strike(n), DANGER);
@@ -252,46 +276,58 @@ function practiceSteps(page) {
   return [
     // T844: the 9 guided steps.
     ['PA01', async () => (await inspect(RUL), await inspect(RML), inspect(RLL))],
-    ['PA02', () => retract(RUL, RET)],
-    ['PA03', () => dissect('peanut', 'phrenic_nerve_right', SHORT_MS)],
-    ['PA04', () => cauterise('PA04', PLEURA)],
-    ['PA05', () => cauterise('PA05', STRANDS)],
+    // T912 port roles (steps 2–3): scope anterior, grasper inferior, working instruments anterior-superior.
+    ['PA02', async () => (await scopeTo(ANT), retract(RUL, INF))],
+    ['PA03', () => dissect('peanut', 'phrenic_nerve_right', SHORT_MS, undefined, ASUP)],
+    ['PA04', async () => (await sheetOverVeins(), untilDone('PA04'))],
+    ['PA05', () => untilDone('PA05')],
     ['PA06', async () => (await inspect(VEIN), inspect(VEIN_TREE))],
-    ['PA07', () => dissect('peanut', VEIN)],
-    ['PA08', () => retract(RUL, UTIL)], // retraction swap: frees the posterior port
-    ['PA09', async () => (await fire(VEIN, 'vascular-curved', RET), complication())],
+    [
+      'PA07',
+      async () => {
+        await page.evaluate((v) => window.__sim.m4?.dissection.scriptStrokes(v), VEIN); // sides + behind
+        await untilDone('PA07');
+        await dissect('peanut', VEIN, 0, undefined, ASUP); // the passage click (assist)
+      },
+    ],
+    ['PA08', () => retract(RUL, ASUP)], // retraction hand-off: frees the inferior port
+    ['PA31', () => untilDone('PA31')],
+    ['PA09', async () => (await fire(VEIN, 'vascular-curved', INF), complication())],
+    ['PA32', async () => (await clearRemaining(), untilDone('PA32'))],
     [
       'PA10',
       async () => {
         await page.evaluate(() =>
           window.__sim.m4?.onNodeRemoved.push((_n, p) => (window.__bed = p.toArray())),
         );
+        await page.evaluate(() => window.__sim.m4?.withdraw()); // the stapler out of the inferior port
+        await scopeTo(INF);
         await dissect('grasper', 'LN_11R', 0, 'ring');
         await dissect('grasper', 'LN_12R', 0, 'ring');
         await page.evaluate(() => window.__sim.m4?.withdraw()); // the node comes out with the forceps (T840)
       },
     ],
     ['PA11', () => coagulate()],
-    ['PA12', async () => (await page.keyboard.press('Shift+KeyG'), retract(RML, UTIL))],
+    ['PA12', async () => (await page.keyboard.press('Shift+KeyG'), retract(RML, ANT))],
     ['PA13', () => dissect('clamp', BRONCHUS)],
-    ['PA14', async () => (await place('stapler', BRONCHUS, 'bronchial', RET), press(), sleep(SHORT_MS))],
+    ['PA14', async () => (await place('stapler', BRONCHUS, 'bronchial', ASUP), press(), sleep(SHORT_MS))],
     ['PA15', () => page.keyboard.press('KeyA')],
     ['PA16', async () => (await press(), sleep(FIRE_MS))],
     ['PA17', () => dissect('peanut', ARTERY)],
-    ['PA18', () => fire(ARTERY, 'vascular-leader', RET)],
+    ['PA18', () => fire(ARTERY, 'vascular-leader', ASUP)],
     [
       'PA19',
       async () => {
         await page.waitForFunction(() => window.__sim.state.deflate_RUL >= 0.95, null, { timeout: 15_000 });
-        await retract(RML, UTIL);
+        await retract(RML, ANT);
         await sleep(TWEEN_MS);
       },
     ],
-    ['PA20', () => fire(RML, 'parenchyma', RET)], // T851: one fire per dotted fissure segment
-    ['PA29', () => fire(RML, 'parenchyma', RET)],
+    ['PA20', () => fire(RML, 'parenchyma', ASUP)], // T851: one fire per dotted fissure segment
+    ['PA29', () => fire(RML, 'parenchyma', ASUP)],
     ['PA21', () => inspect(AIRWAY_TREE)],
-    ['PA30', () => fire(RML, 'parenchyma', RET)],
-    ['PA22', () => fire(RML, 'parenchyma', RET)],
+    ['PA30', () => fire(RML, 'parenchyma', ASUP)],
+    ['PA22', () => fire(RML, 'parenchyma', ASUP)],
     ['PA23', () => page.keyboard.press('KeyB')],
     ['PA24', () => page.evaluate(() => window.__sim.m4?.irrigate())],
     ['PA25', () => page.keyboard.press('KeyA')],
@@ -393,25 +429,27 @@ async function main() {
     // case in place (wireM5 restart → m4.walk.reset, no reload), but runs 2–3 still reload the same URL on purpose:
     // every run then starts from the same fresh-page state, so the heap samples (start / end of each run) and the
     // across-run gate keep comparing like with like. The in-place reset is covered by the walkthrough specs.
-    const pPage = await context.newPage();
-    watchErrors(pPage, errors);
-    await pPage.addInitScript(instrument, LONG_FRAME_MS);
-    const pCdp = await context.newCDPSession(pPage);
-    await pPage.goto(`http://localhost:${port}/?perf&mode=practice${QUALITY && `&quality=${QUALITY}`}`);
     const runs = [];
-    for (let i = 0; i < PRACTICE_RUNS; i++) {
-      await practiceReady(pPage);
-      runs.push(await practiceRun(pPage, pCdp));
-      if (i < PRACTICE_RUNS - 1) await pPage.reload(); // a fresh page per run (see above), not restart()
+    if (PRACTICE_RUNS > 0) {
+      const pPage = await context.newPage();
+      watchErrors(pPage, errors);
+      await pPage.addInitScript(instrument, LONG_FRAME_MS);
+      const pCdp = await context.newCDPSession(pPage);
+      await pPage.goto(`http://localhost:${port}/?perf&mode=practice${QUALITY && `&quality=${QUALITY}`}`);
+      for (let i = 0; i < PRACTICE_RUNS; i++) {
+        await practiceReady(pPage);
+        runs.push(await practiceRun(pPage, pCdp));
+        if (i < PRACTICE_RUNS - 1) await pPage.reload(); // a fresh page per run (see above), not restart()
+      }
+      await pPage.close();
     }
-    await pPage.close();
     const ends = runs.map((r) => r.heapMB.end);
     const practice = {
       runs,
       heapMethod:
         'Each practice run starts on a freshly reloaded page (by choice: in-place restart exists since T860): heap (after CDP HeapProfiler.collectGarbage) is read at the same points of each reloaded run — practice ready (start) and after the debrief closed (end). Gate: acrossRunGrowthPct = run-3 end vs run-1 end. perRunGrowthPct (end vs start; includes the lazy debrief chunk) is informational.',
       perRunGrowthPct: runs.map((r) => r.heapMB.growthPct),
-      acrossRunGrowthPct: pct(ends[0], ends[ends.length - 1]),
+      acrossRunGrowthPct: runs.length ? pct(ends[0], ends[ends.length - 1]) : null,
     };
 
     const phases = summarise(probe.phases);
@@ -422,15 +460,20 @@ async function main() {
     );
     const programsOk =
       after.programs === before.programs && runs.every((r) => r.programs.after === r.programs.ready);
-    const heapOk = practice.acrossRunGrowthPct < HEAP_BUDGET_PCT; // per-run growth: informational
+    // per-run growth: informational; no practice runs (PERF_PRACTICE_RUNS=0) → no heap gate
+    const heapOk = !runs.length || practice.acrossRunGrowthPct < HEAP_BUDGET_PCT;
     const result = {
       date: new Date().toISOString(),
       headless: true,
       gl: GL,
       note: NOTE,
       script:
-        'orbit + window.__sim.probeScript (guided steps 1–9, rig, outside, OLV, clamp, X-ray, M4) + 3 practice runs (PA01→PA33 + 1 complication)',
+        'orbit + window.__sim.probeScript (guided steps 1–9, rig, outside, OLV, clamp, X-ray, M4)' +
+        (PRACTICE_RUNS
+          ? ` + ${PRACTICE_RUNS} practice runs (PA01→PA33 + 1 complication)`
+          : ' (practice skipped)'),
       preset: after.preset,
+      benchmark: benchmarkLine || null,
       viewport: VIEWPORT,
       fcpMs: Math.round(probe.fcp),
       readyMs,
@@ -451,6 +494,7 @@ async function main() {
     };
     mkdirSync(`${ROOT}qa`, { recursive: true });
     writeFileSync(`${ROOT}qa/perf.json`, `${JSON.stringify(result, null, 2)}\n`);
+    if (QUALITY) writeFileSync(`${ROOT}qa/perf-${QUALITY}.json`, `${JSON.stringify(result, null, 2)}\n`);
 
     const phaseLine = ([k, p]) =>
       `- ${k}: ${p.drawCalls} draw calls, ${p.triangles} tris, p95 ${p.frameTimeP95Ms} ms, ${p.longFrames} long`;
@@ -466,11 +510,14 @@ async function main() {
       `### ${result.date} ${programsOk && heapOk && !errors.length ? 'PASS' : 'FAIL'} (headless ${GL}, preset ${after.preset}, ${VIEWPORT.width}×${VIEWPORT.height}, script: ${result.script})`,
       `- FCP ${result.fcpMs} ms · ready ${readyMs} ms · transfer ${result.transferMB} MB`,
       `- programs ${before.programs} → ${after.programs} · textures ${after.textures} (≈ ${textureMB} MB)`,
+      ...(benchmarkLine ? [`- tier ${benchmarkLine.replace('[quality] ', '')}`] : []),
       ...Object.entries(phases).map(phaseLine),
       `- heap ${result.heapMB.before} → ${result.heapMB.after} MB`,
       `- long frames ${probe.longFrames} (max ${result.maxFrameMs} ms), fps ${result.fpsHeadless}, frame p95 ${result.frameTimeP95Ms} ms — NOT representative (headless, test-driven)`,
       ...runs.map(runLine),
-      `- practice heap: run 1 → 3 end ${practice.acrossRunGrowthPct} % (gate, budget < ${HEAP_BUDGET_PCT} %); per run ${practice.perRunGrowthPct.join(' / ')} % (informational, incl. lazy debrief chunk); reload per run, see qa/perf.json heapMethod`,
+      runs.length
+        ? `- practice heap: run 1 → 3 end ${practice.acrossRunGrowthPct} % (gate, budget < ${HEAP_BUDGET_PCT} %); per run ${practice.perRunGrowthPct.join(' / ')} % (informational, incl. lazy debrief chunk); reload per run, see qa/perf.json heapMethod`
+        : '- practice skipped (PERF_PRACTICE_RUNS=0)',
       '',
     ].join('\n');
     appendFileSync(`${ROOT}docs/PERF.md`, md);
