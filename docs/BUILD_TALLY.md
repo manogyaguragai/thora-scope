@@ -15,7 +15,7 @@ them from scratch.
 ## Running totals (as of the last row)
 | Wall-clock h | Agent h | Tokens total | of which output |
 |---|---|---|---|
-| 10.4 measured + ≥ 17.6 estimated | 39.3 measured (earlier: unknown) | 629.5 M measured (earlier: unknown) | 2.80 M |
+| 20.1 measured + ≥ 17.6 estimated | 76.6 measured (earlier: unknown) | 1112.6 M measured (earlier: unknown) | 4.37 M |
 
 ## Rows
 | Period (UTC) | Work | Wall-clock h | Agent h | Tokens | Output |
@@ -23,6 +23,16 @@ them from scratch.
 | 2026-11-03 → 2026-11-19 14:52 | M0–M8, v7/v8 model work, guided walkthrough T860–T893 | ≥ 17.6 (est.) | unknown | unknown | unknown |
 | 2026-11-19 14:52 → 2026-11-20 04:05 | Hilum Slice stage A (T900–T961), stapler articulation T970–T972, stage B planning + T981/T982/T996/T997 | 7.5 | 28.1 | 425.1 M | 1.67 M |
 | 2026-11-20 04:05 → 06:58 | Stage B: B1 ingest v10 (T981–T987, B1 gate), plus B2a/b, B3a/b, B4a–c, B5, B6a–c in progress/done | 2.9 | 11.2 | 204.4 M | 1.13 M |
+| 2026-11-20 06:58 → 16:54 | Stage B: B2–B8 (materials, vein chains, dissection, SVC, instruments, views), gates, final frame pass | 9.7 | 37.3 | 483.1 M | 1.57 M |
+| 2026-12-03 03:30 → 06:01Z | Slice 1: load, tets, rods, cloth, pulse (QA PASS); grasp/retract FAIL; token cap exceeded | 2.5 | 4.8 | 62.9 M | 0.52 M |
+| 2026-12-03 07:18 → 08:21Z | Slice 1 fix round 1 (T1110): FAIL, reflection 0.062; stopped at 80 % of the 40 M cap | 0.9 | 1.2 | 32.0 M | 0.15 M (in+out) |
+| 2026-12-03 09:34 → 09:45Z | Slice 1 round 3, after T1121 (load v2) | 0.2 | 0.3 | 5.1 M | 0.04 M (in+out) |
+| 2026-12-03 09:34 → 09:54Z | Slice 1 round 3, after T1122 (lobe body, attempt 1: settle 7.9 mm FAIL) | 0.3 | 0.6 | 7.7 M | 0.07 M (in+out) |
+| 2026-12-03 09:34 → 10:06Z | Slice 1 round 3, after T1122b (settle 4.13 mm, stopped after 2 attempts) | 0.5 | 1.0 | 10.7 M | 0.10 M (in+out) |
+| 2026-12-03 09:34 → 10:18Z | Slice 1 round 3, after T1123 (RUL follow; max gap 1.74 mm open) | 0.7 | 1.4 | 13.2 M | 0.13 M (in+out) |
+| 2026-12-03 09:34 → 10:31Z | Slice 1 round 3, after T1124 (rods v2, green) | 0.9 | 1.8 | 16.9 M | 0.18 M (in+out) |
+| 2026-12-03 09:34 → 10:45Z | Slice 1 round 3, after T1125 (reflection 0.30 reached; torture red) | 1.2 | 2.2 | 19.7 M | 0.22 M (in+out) |
+| 2026-12-03 09:34 → 11:18Z | Slice 1 round 3 (T1121–T1127): reflection 0.30 reached; settle + torture red; QA cut at 75 % of the 30 M cap | 1.6 | 2.8 | 22.4 M | 0.24 M (in+out) |
 
 Note on the first row: no transcripts survive from before 2026-11-19. The ≥ 17.6 h is the logged activity in
 `docs/PROGRESS.md` timestamps (2026-11-05 to 11-07, gaps capped at 30 min); work on days without timestamps is not

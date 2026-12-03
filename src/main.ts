@@ -59,6 +59,7 @@ import { applyVisibility, createStepVisibility, getStep, STEPS } from './sim/ste
 import { fissureGuideConfig } from './scene/fissureGuide.config';
 import { mountGuidedPanel } from './ui/guidedPanel';
 import { irisOpen, setOverall, setStage, showError } from './ui/loadingScreen';
+import { isSlice1 } from './slice1/flag';
 import { mountShell } from './ui/shell';
 import type { Shell } from './ui/shell';
 
@@ -80,6 +81,10 @@ const lateChunks = Promise.all([
   import('./ui/debrief'),
   import('./app/wireM7'),
 ]);
+// T1100: ?slice=s1 only — the slice-1 chunk + its blockout/sim data download beside the base model (never otherwise).
+const slice1Load = isSlice1()
+  ? import('./slice1').then(async (s) => ({ s, data: await s.loadSlice1() }))
+  : null;
 const debug = params.has('debug');
 const { holdFraction, stages } = config.loading;
 // ?view=scope|outside (?scope = legacy alias from T105) and ?step=N (implies a step camera for the scope).
@@ -130,6 +135,8 @@ declare global {
       highlight?: import('./scene/highlight').Highlight;
       /** T922 chain-driven veins (test hooks: pushTest, stats, setEnabled); null until the model is loaded. */
       veinChain?: import('./scene/veinChain').VeinChain | null;
+      /** T1100 slice 1 (`?slice=s1` only): bo_* meshes, sim data, config, debug views. */
+      slice1?: import('./slice1').Slice1Handle;
     };
   }
 }
@@ -262,6 +269,7 @@ async function main(): Promise<void> {
     if (sim.morphs) updateMorphs(sim.morphs, state);
     sim.m3?.update(now);
     sim.m4?.update(now);
+    sim.slice1?.tick(now); // T1101: slice-1 soft bodies (flag on only)
     sim.veinChain?.update(now); // T922: after morphs (channel values) and M4 (grasp offset, instruments)
     if (sim.m4) sim.fissure?.update(state, sim.m4.finish);
     sim.highlight?.update(now);
@@ -317,6 +325,7 @@ async function main(): Promise<void> {
       const order: readonly QualityName[] = config.quality.order;
       while (order.indexOf(quality) > order.indexOf(b.tier)) downgrade();
     });
+  const slice1 = await slice1Load; // T1100: placed with the model so its programs compile in the loading stages
   setCentrelinePoints(preset.chainPoints); // T922: vein chain K = the tier's chainPoints (fixed for the session)
   const { axis } = await runLoadingStages(
     renderer,
@@ -326,6 +335,7 @@ async function main(): Promise<void> {
       const m = gltf.scene;
       scene.add(m);
       registerWarmupObject(applyRealism(scene, renderer, camera, m)); // X-ray variants compile in stage 4
+      if (slice1) sim.slice1 = slice1.s.installSlice1(scene, m, slice1.data);
       sim.morphs = buildMorphBindings(collectMorphMeshes(m));
       // T813: theatre fitted around the unmoved patient's skin, in the scene before the compile stage.
       const room = (sim.room = buildOtRoom(scene, new Box3().setFromObject(m.getObjectByName('skin') ?? m)));

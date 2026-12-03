@@ -59,17 +59,19 @@ export const PRACTICE_STEP_TEXT: Readonly<Record<number, string>> = {
 };
 
 /** T1001 (§B4): strain warnings. Over-pull does no damage (no tear, bleed or log); the stapler refusal likewise. */
-export type StrainKind = 'overPull' | 'noFreeWindow';
+export type StrainKind = 'overPull' | 'overStretch' | 'noFreeWindow';
 
 /** Warning line shown beside the sign (practice; guided shows it too, with the hint below). */
 export const STRAIN_TEXT: Readonly<Record<StrainKind, string>> = {
   overPull: 'Too much stretch on the tissue: the lobe will not go further until more fascia is divided.',
+  overStretch: 'Tissue stretched too much: the lobe surface will not take more pull here.',
   noFreeWindow: 'No clear space behind the vein yet: the stapler jaw cannot pass round it.',
 };
 
 /** Guided hint after a refusal: what to do next. */
 export const STRAIN_HINT: Readonly<Record<StrainKind, string>> = {
   overPull: 'Ease the pull, then open more of the fascia with the peanut (4).',
+  overStretch: 'Ease the pull, or regrip closer to the hilum.',
   noFreeWindow:
     'Work the peanut (4) along both sides and behind the vein until the gap is wider than the jaw.',
 };

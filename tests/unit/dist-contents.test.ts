@@ -9,6 +9,9 @@ import { describe, expect, test } from 'vitest';
 const DIST = 'dist';
 const SRC = 'assets_src';
 const MODELS = ['instruments.opt.glb', 'tex_1k.glb', 'tex_2k.glb', 'thorax_sim.opt.glb'];
+// T1100: the owner's slice-1 blockout (slice1_package prompt §1: copied unchanged to public/slice1/, loaded only
+// with ?slice=s1) is the one model allowed outside models/.
+const SLICE_MODELS = [join('slice1', 's1_blockout.glb')];
 const DECODERS = ['basis_transcoder.js', 'basis_transcoder.wasm'];
 const MODEL_EXT = /\.(glb|gltf)$/i;
 
@@ -40,7 +43,7 @@ describe.skipIf(!existsSync(DIST))('dist/ release contents', () => {
   test(`models/ holds only ${MODELS.join(', ')}; no other model anywhere`, () => {
     expect(visible(join(DIST, 'models')).sort()).toEqual(MODELS);
     const models = dist.filter((p) => MODEL_EXT.test(p)).map((p) => relative(DIST, p));
-    expect(models.sort()).toEqual(MODELS.map((m) => join('models', m)));
+    expect(models.sort()).toEqual([...MODELS.map((m) => join('models', m)), ...SLICE_MODELS].sort());
   });
 
   test('decoders sit under decoders/', () => {

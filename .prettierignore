@@ -11,3 +11,5 @@ package-lock.json
 .cache
 public/decoders
 src/content/procedure_steps.json
+public/slice1
+slice1_package

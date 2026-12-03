@@ -1286,7 +1286,10 @@ function uvGradients(mesh: Mesh, pull: Vector3): { pullUv: BufferAttribute; perM
  * Replace every mesh material under root with its tissue variants. Load-time only.
  * Returns proxies (shared geometry + transparent variant) for the loader's compile stage, so X-ray never compiles.
  */
-export function applyMaterials(root: Object3D): Group {
+export function applyMaterials(
+  root: Object3D,
+  lookOf?: (name: string) => TissueClass | undefined, // T1100 slice-1 meshes: their look by name (flag-on only)
+): Group {
   const proxies = new Group();
   const noise = buildNoiseTexture();
   detailUniforms.uTissueDetail.value ??= buildTissueDetailTexture();
@@ -1296,7 +1299,7 @@ export function applyMaterials(root: Object3D): Group {
     const mesh = o as Mesh;
     if (!mesh.isMesh || Array.isArray(mesh.material)) return;
     const src = mesh.material as MeshStandardMaterial;
-    const cls = MESH_LOOK[mesh.name] ?? tissueOf(mesh.name); // T989: drawn look (pack surfaces), else the class
+    const cls = lookOf?.(mesh.name) ?? MESH_LOOK[mesh.name] ?? tissueOf(mesh.name); // T989: drawn look (pack surfaces), else the class
     const t: TissueParams = TISSUES[cls];
     let entry = byClass.get(cls);
     if (!entry) {

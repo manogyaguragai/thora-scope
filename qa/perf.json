@@ -1,18 +1,18 @@
 {
-  "date": "2026-11-20T16:02:03.818Z",
+  "date": "2026-12-03T11:18:44.906Z",
   "headless": true,
   "gl": "real GPU (ANGLE/OpenGL)",
   "note": "Headless Chromium on the real GPU, driven by a test script (page.evaluate round-trips, GC calls): fps, frame times and long frames are NOT representative of a user session.",
   "script": "orbit + window.__sim.probeScript (guided steps 1–9, rig, outside, OLV, clamp, X-ray, M4) + 3 practice runs (PA01→PA33 + 1 complication)",
-  "preset": "ultra",
-  "benchmark": null,
+  "preset": "medium",
+  "benchmark": "[quality] benchmark 840 ms · high 8.4 ms/frame → high",
   "viewport": {
     "width": 1280,
     "height": 720
   },
-  "fcpMs": 68,
-  "readyMs": 3891,
-  "transferMB": 25.52,
+  "fcpMs": 72,
+  "readyMs": 4635,
+  "transferMB": 25.53,
   "programs": {
     "before": 64,
     "after": 64
@@ -22,154 +22,154 @@
   "phases": {
     "ready": {
       "drawCalls": 102,
-      "triangles": 1546115,
+      "triangles": 1544835,
       "longFrames": 1,
-      "frameTimeP95Ms": 16.7
+      "frameTimeP95Ms": 16.8
     },
     "orbit": {
       "drawCalls": 102,
-      "triangles": 1546115,
+      "triangles": 1544835,
       "longFrames": 0,
       "frameTimeP95Ms": 16.8
     },
     "scope-step1": {
       "drawCalls": 61,
-      "triangles": 1270974,
+      "triangles": 1269694,
       "longFrames": 0,
-      "frameTimeP95Ms": 16.7
+      "frameTimeP95Ms": 16.8
     },
     "scope-step2": {
       "drawCalls": 49,
-      "triangles": 734055,
+      "triangles": 732775,
       "longFrames": 0,
       "frameTimeP95Ms": 16.7
     },
     "scope-step3": {
       "drawCalls": 53,
-      "triangles": 746438,
-      "longFrames": 1,
+      "triangles": 745158,
+      "longFrames": 0,
       "frameTimeP95Ms": 16.7
     },
     "scope-step4": {
       "drawCalls": 55,
-      "triangles": 653310,
+      "triangles": 652030,
       "longFrames": 1,
       "frameTimeP95Ms": 16.7
     },
     "scope-step5": {
       "drawCalls": 55,
-      "triangles": 672510,
-      "longFrames": 0,
-      "frameTimeP95Ms": 16.8
-    },
-    "scope-step6": {
-      "drawCalls": 55,
-      "triangles": 644350,
+      "triangles": 671230,
       "longFrames": 1,
       "frameTimeP95Ms": 16.7
     },
+    "scope-step6": {
+      "drawCalls": 55,
+      "triangles": 643070,
+      "longFrames": 1,
+      "frameTimeP95Ms": 49.9
+    },
     "scope-step7": {
-      "drawCalls": 63,
-      "triangles": 730913,
+      "drawCalls": 62,
+      "triangles": 727793,
       "longFrames": 0,
-      "frameTimeP95Ms": 16.7
+      "frameTimeP95Ms": 16.8
     },
     "scope-step8": {
       "drawCalls": 64,
-      "triangles": 730890,
+      "triangles": 729610,
       "longFrames": 0,
       "frameTimeP95Ms": 16.7
     },
     "scope-step9": {
       "drawCalls": 34,
-      "triangles": 556277,
+      "triangles": 554997,
       "longFrames": 0,
       "frameTimeP95Ms": 16.7
     },
     "scope-rig": {
-      "drawCalls": 35,
-      "triangles": 556278,
+      "drawCalls": 34,
+      "triangles": 554997,
       "longFrames": 1,
       "frameTimeP95Ms": 16.7
     },
     "outside": {
-      "drawCalls": 96,
-      "triangles": 1171200,
+      "drawCalls": 102,
+      "triangles": 1564828,
       "longFrames": 0,
       "frameTimeP95Ms": 16.7
     },
     "olv": {
-      "drawCalls": 103,
-      "triangles": 1566109,
+      "drawCalls": 102,
+      "triangles": 1564828,
       "longFrames": 0,
       "frameTimeP95Ms": 16.7
     },
     "clamp": {
-      "drawCalls": 97,
-      "triangles": 1171201,
+      "drawCalls": 96,
+      "triangles": 1169920,
       "longFrames": 0,
       "frameTimeP95Ms": 16.7
     },
     "xray": {
-      "drawCalls": 97,
-      "triangles": 1171201,
+      "drawCalls": 103,
+      "triangles": 1564829,
       "longFrames": 0,
       "frameTimeP95Ms": 16.7
     },
     "opacity-cutaway": {
-      "drawCalls": 97,
-      "triangles": 1171201,
+      "drawCalls": 103,
+      "triangles": 1564829,
       "longFrames": 0,
       "frameTimeP95Ms": 16.7
     },
     "m4-scope": {
       "drawCalls": 114,
-      "triangles": 1534582,
+      "triangles": 1532022,
       "longFrames": 0,
       "frameTimeP95Ms": 16.7
     },
     "m4-tools": {
-      "drawCalls": 113,
-      "triangles": 1534581,
+      "drawCalls": 54,
+      "triangles": 764769,
       "longFrames": 1,
       "frameTimeP95Ms": 16.7
     },
     "m4-cautery": {
-      "drawCalls": 106,
-      "triangles": 1528704,
+      "drawCalls": 54,
+      "triangles": 762818,
       "longFrames": 1,
-      "frameTimeP95Ms": 16.7
+      "frameTimeP95Ms": 16.8
     },
     "m4-staple": {
       "drawCalls": 102,
-      "triangles": 1524608,
+      "triangles": 1522048,
       "longFrames": 1,
       "frameTimeP95Ms": 16.7
     },
     "m4-outside-hands": {
       "drawCalls": 93,
-      "triangles": 1057567,
+      "triangles": 1056287,
       "longFrames": 0,
-      "frameTimeP95Ms": 16.7
+      "frameTimeP95Ms": 16.8
     }
   },
   "peak": {
     "phase": "m4-scope",
     "drawCalls": 114,
-    "triangles": 1534582
+    "triangles": 1532022
   },
   "longFrames": 8,
-  "maxFrameMs": 267,
+  "maxFrameMs": 200,
   "heapMB": {
-    "before": 17.5,
-    "after": 19.5
+    "before": 17.6,
+    "after": 19.6
   },
-  "fpsHeadless": 35.3,
+  "fpsHeadless": 37.5,
   "frameTimeP95Ms": 16.8,
   "practice": {
     "runs": [
       {
-        "runMs": 48221,
+        "runMs": 47343,
         "programs": {
           "ready": 64,
           "after": 64
@@ -177,27 +177,27 @@
         "phases": {
           "practice": {
             "drawCalls": 69,
-            "triangles": 773089,
-            "longFrames": 122,
-            "frameTimeP95Ms": 133.3
+            "triangles": 773090,
+            "longFrames": 120,
+            "frameTimeP95Ms": 116.7
           },
           "practice-complication": {
             "drawCalls": 63,
             "triangles": 769404,
             "longFrames": 9,
-            "frameTimeP95Ms": 116.6
+            "frameTimeP95Ms": 116.7
           }
         },
-        "longFrames": 131,
-        "maxFrameMs": 817,
+        "longFrames": 129,
+        "maxFrameMs": 733,
         "heapMB": {
           "start": 17.4,
           "end": 20.1,
-          "growthPct": 15.7
+          "growthPct": 15.9
         }
       },
       {
-        "runMs": 48104,
+        "runMs": 47428,
         "programs": {
           "ready": 64,
           "after": 64
@@ -207,57 +207,57 @@
             "drawCalls": 70,
             "triangles": 776089,
             "longFrames": 122,
-            "frameTimeP95Ms": 150.1
+            "frameTimeP95Ms": 116.7
           },
           "practice-complication": {
             "drawCalls": 63,
             "triangles": 769404,
-            "longFrames": 9,
-            "frameTimeP95Ms": 116.7
+            "longFrames": 8,
+            "frameTimeP95Ms": 99.9
           }
         },
-        "longFrames": 131,
-        "maxFrameMs": 850,
+        "longFrames": 130,
+        "maxFrameMs": 883,
         "heapMB": {
           "start": 17.5,
           "end": 20.1,
-          "growthPct": 14.9
+          "growthPct": 15.2
         }
       },
       {
-        "runMs": 48287,
+        "runMs": 47556,
         "programs": {
           "ready": 64,
           "after": 64
         },
         "phases": {
           "practice": {
-            "drawCalls": 69,
-            "triangles": 773090,
-            "longFrames": 122,
-            "frameTimeP95Ms": 166.6
+            "drawCalls": 70,
+            "triangles": 776089,
+            "longFrames": 119,
+            "frameTimeP95Ms": 116.7
           },
           "practice-complication": {
             "drawCalls": 63,
             "triangles": 769404,
-            "longFrames": 8,
-            "frameTimeP95Ms": 116.6
+            "longFrames": 9,
+            "frameTimeP95Ms": 100
           }
         },
-        "longFrames": 130,
-        "maxFrameMs": 817,
+        "longFrames": 128,
+        "maxFrameMs": 833,
         "heapMB": {
           "start": 17.5,
           "end": 20.1,
-          "growthPct": 15
+          "growthPct": 14.9
         }
       }
     ],
     "heapMethod": "Each practice run starts on a freshly reloaded page (by choice: in-place restart exists since T860): heap (after CDP HeapProfiler.collectGarbage) is read at the same points of each reloaded run — practice ready (start) and after the debrief closed (end). Gate: acrossRunGrowthPct = run-3 end vs run-1 end. perRunGrowthPct (end vs start; includes the lazy debrief chunk) is informational.",
     "perRunGrowthPct": [
-      15.7,
-      14.9,
-      15
+      15.9,
+      15.2,
+      14.9
     ],
     "acrossRunGrowthPct": 0
   },
