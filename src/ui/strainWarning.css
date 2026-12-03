@@ -22,6 +22,12 @@
 .strain-warning[hidden] {
   display: none;
 }
+.strain-warning[data-kind='note'] {
+  border-color: var(--color-border);
+}
+.strain-warning[data-kind='note'] .strain-warning-sign {
+  display: none;
+}
 .strain-warning-sign {
   flex: none;
   display: grid;

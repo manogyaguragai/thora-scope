@@ -10,7 +10,14 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { ColliderSource } from '../../src/slice1/colliders';
 import { parseSimS1 } from '../../src/slice1/load';
 import { slice1Config } from '../../src/slice1/slice1.config';
-import { pulseGain, PulseDriver, SimPulseFeed, type PulseSource } from '../../src/slice1/pulse';
+import {
+  nearestVertexIndex,
+  pulseBasisAt,
+  pulseGain,
+  PulseDriver,
+  SimPulseFeed,
+  type PulseSource,
+} from '../../src/slice1/pulse';
 import type { Slice1Mesh } from '../../src/slice1/slice1.config';
 import { buildSoftCore, type SoftCore } from '../../src/slice1/soft';
 import { countInverted } from '../../src/slice1/tets';
@@ -123,8 +130,9 @@ describe('slice1 lobe soft body (T1101)', () => {
 
   it('60 s idle, pulse on: settle ≤ 3 mm, drift 30 → 60 s ≤ 0.2 mm, no inverted tet, sink ≤ 1 mm', () => {
     // T1122: no support springs; hilum springs, fusion ties and frictional contact hold the lobe. 80 bpm, 12 / min:
-    // the phases at 30 s and 60 s are identical, so drift is phase-matched. Settle is the raw displacement at 60 s
-    // (it includes the node's own pulse offset; static_test predicts 1.7 mm pulse-free).
+    // the phases at 30 s and 60 s are identical, so drift is phase-matched. T1132: settle is pulse-free — each lobe
+    // node vs rest + its own pulse offset (bo_lobe_RML basis at its rest point, same as the feed), max over every
+    // step of the last full breath cycle before 60 s (static_test predicts 1.7 mm pulse-free).
     const feed = new SimPulseFeed(core, (m: Slice1Mesh) => glb.get(m) as Prim);
     const driver = new PulseDriver();
     const ph = { heartPhase: 0, breathPhase: 0, heartbeatOn: true, breathingOn: true };
@@ -133,6 +141,17 @@ describe('slice1 lobe soft body (T1101)', () => {
     let inverted = 0;
     let worstPen = 0;
     const frames = Math.round(60 / DT);
+    const L = core.lobe;
+    const rml = glb.get('bo_lobe_RML') as Prim;
+    const near = nearestVertexIndex(rml.pos, slice1Config.pulse.nearestCell);
+    const basis = new Float64Array(L.count * 7);
+    for (let i = 0; i < L.count; i++) {
+      const [x, y, z] = [L.rest[i * 3] ?? 0, L.rest[i * 3 + 1] ?? 0, L.rest[i * 3 + 2] ?? 0];
+      pulseBasisAt(basis, i * 7, rml, near(x, y, z), slice1Config.points.ventricle, x, y, z);
+    }
+    const breathFrames = Math.round(60 / 12 / DT);
+    let sag = 0;
+    const peak = { node: -1, f: 0, d: [0, 0, 0] };
     for (let f = 1; f <= frames; f++) {
       ph.heartPhase = ((f * DT * 80) / 60) % 1;
       ph.breathPhase = ((f * DT * 12) / 60) % 1;
@@ -141,18 +160,37 @@ describe('slice1 lobe soft body (T1101)', () => {
       if (f % 60 === 0) inverted = Math.max(inverted, countInverted(core.world, core.lobe));
       if (f % 600 === 0) worstPen = Math.max(worstPen, core.colliders.maxPenetration(core.world));
       if (f === frames / 2) at30 = core.world.pos.slice();
+      if (f <= frames - breathFrames) continue;
+      const [a, b, c] = [driver.metres[0] ?? 0, driver.metres[1] ?? 0, driver.metres[2] ?? 0];
+      for (let i = 0; i < L.count; i++) {
+        const o = i * 7;
+        const p = (L.first + i) * 3;
+        const off = [
+          a * (basis[o] ?? 0) + b * (basis[o + 3] ?? 0),
+          a * (basis[o + 1] ?? 0) + b * (basis[o + 4] ?? 0) + c * (basis[o + 6] ?? 0),
+          a * (basis[o + 2] ?? 0) + b * (basis[o + 5] ?? 0),
+        ];
+        const d = [0, 1, 2].map((k) => (core.world.pos[p + k] ?? 0) - (rest[p + k] ?? 0) - (off[k] ?? 0));
+        const m = Math.hypot(d[0] ?? 0, d[1] ?? 0, d[2] ?? 0);
+        if (m > sag) [sag, peak.node, peak.f, peak.d] = [m, i, f, d];
+      }
     }
-    const sag = maxMove(core, rest, core.world.pos);
+    const raw = maxMove(core, rest, core.world.pos);
+    const pk = peak.node;
+    const pkPos = [0, 1, 2].map((k) => ((rest[(L.first + pk) * 3 + k] ?? 0) * 1000).toFixed(1));
+    const pkDir = peak.d.map((v) => (v / (sag || 1)).toFixed(2));
     const drift = maxMove(core, at30, core.world.pos);
     // mean lobe displacement (direction of any rigid drift)
-    const L = core.lobe;
     const mean = [0, 0, 0];
     for (let i = L.first; i < L.first + L.count; i++)
       for (let k = 0; k < 3; k++)
         mean[k] = (mean[k] ?? 0) + ((core.world.pos[i * 3 + k] ?? 0) - (rest[i * 3 + k] ?? 0)) / L.count;
     const s = core.stats();
     console.info(
-      `[T1122] idle 60 s pulse on: settle ${(sag * 1000).toFixed(3)} mm (static_test 1.7), drift 30→60 s ` +
+      `[T1132] idle 60 s pulse on: settle (pulse-free, max over last breath) ${(sag * 1000).toFixed(3)} mm ` +
+        `(static_test 1.7; raw at 60 s ${(raw * 1000).toFixed(3)}) peak node ${pk} at step ${peak.f}, rest ` +
+        `[${pkPos.join(', ')}] mm, hilum_weight ${(sim.lobe_RML.hilum_weight[pk] ?? 0).toFixed(3)}, dir ` +
+        `[${pkDir.join(', ')}]; drift 30→60 s ` +
         `${(drift * 1000).toFixed(4)} mm, mean move [${mean.map((v) => (v * 1000).toFixed(3)).join(', ')}] mm, ` +
         `inverted ${inverted}, sink ${(worstPen * 1000).toFixed(3)} mm, ` +
         `solver ${s.solverMsMean.toFixed(3)} ms mean / ${s.solverMsP95.toFixed(3)} p95 (node, ${s.substepsLast} substeps)`,

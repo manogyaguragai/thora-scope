@@ -6406,3 +6406,36 @@ SwiftShader entries are software GL: their times are meaningless.
 - practice run 2: 47 s · programs 64 → 64 · 70 calls / 776089 tris peak (complication 63 / 769404) · p95 116.7 ms · 130 long (max 883 ms) · heap 17.5 → 20.1 MB (15.2 %)
 - practice run 3: 48 s · programs 64 → 64 · 70 calls / 776089 tris peak (complication 63 / 769404) · p95 116.7 ms · 128 long (max 833 ms) · heap 17.5 → 20.1 MB (14.9 %)
 - practice heap: run 1 → 3 end 0 % (gate, budget < 10 %); per run 15.9 / 15.2 / 14.9 % (informational, incl. lazy debrief chunk); reload per run, see qa/perf.json heapMethod
+
+### 2026-12-03T13:02:35.402Z PASS (headless real GPU (ANGLE/OpenGL), preset medium, 1280×720, script: orbit + window.__sim.probeScript (guided steps 1–9, rig, outside, OLV, clamp, X-ray, M4) + 3 practice runs (PA01→PA33 + 1 complication))
+- FCP 88 ms · ready 4576 ms · transfer 25.53 MB
+- programs 64 → 64 · textures 128 (≈ 86.4 MB)
+- tier benchmark 746 ms · high 8.4 ms/frame → high
+- ready: 102 draw calls, 1544835 tris, p95 16.7 ms, 1 long
+- orbit: 102 draw calls, 1544835 tris, p95 16.7 ms, 0 long
+- scope-step1: 61 draw calls, 1269694 tris, p95 16.7 ms, 0 long
+- scope-step2: 49 draw calls, 732775 tris, p95 16.7 ms, 0 long
+- scope-step3: 53 draw calls, 745158 tris, p95 16.8 ms, 1 long
+- scope-step4: 55 draw calls, 652030 tris, p95 16.7 ms, 1 long
+- scope-step5: 55 draw calls, 671230 tris, p95 16.8 ms, 1 long
+- scope-step6: 55 draw calls, 643070 tris, p95 16.7 ms, 0 long
+- scope-step7: 62 draw calls, 727793 tris, p95 16.7 ms, 0 long
+- scope-step8: 64 draw calls, 729610 tris, p95 16.8 ms, 0 long
+- scope-step9: 34 draw calls, 554997 tris, p95 16.8 ms, 0 long
+- scope-rig: 34 draw calls, 554997 tris, p95 16.7 ms, 1 long
+- outside: 96 draw calls, 1169920 tris, p95 16.8 ms, 0 long
+- olv: 97 draw calls, 1169921 tris, p95 16.8 ms, 0 long
+- clamp: 97 draw calls, 1169921 tris, p95 16.7 ms, 0 long
+- xray: 103 draw calls, 1564829 tris, p95 16.8 ms, 0 long
+- opacity-cutaway: 103 draw calls, 1564829 tris, p95 16.7 ms, 0 long
+- m4-scope: 114 draw calls, 1532022 tris, p95 16.8 ms, 0 long
+- m4-tools: 113 draw calls, 1532021 tris, p95 16.7 ms, 1 long
+- m4-cautery: 53 draw calls, 762817 tris, p95 33.4 ms, 1 long
+- m4-staple: 51 draw calls, 760769 tris, p95 16.7 ms, 1 long
+- m4-outside-hands: 93 draw calls, 1056287 tris, p95 16.8 ms, 0 long
+- heap 17.6 → 19.6 MB
+- long frames 8 (max 200 ms), fps 36, frame p95 16.8 ms — NOT representative (headless, test-driven)
+- practice run 1: 48 s · programs 64 → 64 · 69 calls / 776089 tris peak (complication 63 / 769404) · p95 150 ms · 132 long (max 900 ms) · heap 17.4 → 20.2 MB (16.3 %)
+- practice run 2: 48 s · programs 64 → 64 · 69 calls / 776089 tris peak (complication 63 / 769404) · p95 150 ms · 135 long (max 867 ms) · heap 17.5 → 20.2 MB (15.4 %)
+- practice run 3: 47 s · programs 64 → 64 · 69 calls / 774490 tris peak (complication 64 / 769405) · p95 116.7 ms · 129 long (max 800 ms) · heap 17.5 → 20.1 MB (15 %)
+- practice heap: run 1 → 3 end -0.5 % (gate, budget < 10 %); per run 16.3 / 15.4 / 15 % (informational, incl. lazy debrief chunk); reload per run, see qa/perf.json heapMethod

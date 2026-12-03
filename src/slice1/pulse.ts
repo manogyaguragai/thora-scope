@@ -150,6 +150,33 @@ export function nearestVertexIndex(
   };
 }
 
+/** Load time: displacement basis at a point from render vertex `v` of `src` — vent vector xyz (towards `centre`),
+ *  venous vector xyz (vertex normal), breath weight (applied along +y) — written to out[o … o + 6]. */
+export function pulseBasisAt(
+  out: Float64Array,
+  o: number,
+  src: PulseSource,
+  vertex: number,
+  centre: readonly number[],
+  x: number,
+  y: number,
+  z: number,
+): void {
+  const v = Math.max(0, vertex);
+  const wv = src.vent[v] ?? 0;
+  const wn = src.venous[v] ?? 0;
+  const dx = x - (centre[0] ?? 0);
+  const dy = y - (centre[1] ?? 0);
+  const dz = z - (centre[2] ?? 0);
+  const dl = Math.hypot(dx, dy, dz) || 1;
+  const nx = src.nrm[v * 3] ?? 0;
+  const ny = src.nrm[v * 3 + 1] ?? 0;
+  const nz = src.nrm[v * 3 + 2] ?? 0;
+  const nl = Math.hypot(nx, ny, nz) || 1;
+  out.set([(-wv * dx) / dl, (-wv * dy) / dl, (-wv * dz) / dl], o);
+  out.set([(wn * nx) / nl, (wn * ny) / nl, (wn * nz) / nl, src.breath[v] ?? 0], o + 3);
+}
+
 const ROW = 10; // base xyz, vent vector xyz, venous vector xyz, breath weight
 const TARGET = 0; // row drives a world target slot
 const PARTICLE = 1; // row writes a kinematic particle (inverse mass 0)
@@ -260,20 +287,7 @@ export class SimPulseFeed {
         const src = source(mesh);
         cache.set(mesh, (e = { src, find: nearestVertexIndex(src.pos, cfg.nearestCell) }));
       }
-      const { src, find } = e;
-      const v = Math.max(0, find(x, y, z));
-      const wv = src.vent[v] ?? 0;
-      const wn = src.venous[v] ?? 0;
-      const dx = x - (centre[0] ?? 0);
-      const dy = y - (centre[1] ?? 0);
-      const dz = z - (centre[2] ?? 0);
-      const dl = Math.hypot(dx, dy, dz) || 1;
-      const nx = src.nrm[v * 3] ?? 0;
-      const ny = src.nrm[v * 3 + 1] ?? 0;
-      const nz = src.nrm[v * 3 + 2] ?? 0;
-      const nl = Math.hypot(nx, ny, nz) || 1;
-      out.set([(-wv * dx) / dl, (-wv * dy) / dl, (-wv * dz) / dl], o);
-      out.set([(wn * nx) / nl, (wn * ny) / nl, (wn * nz) / nl, src.breath[v] ?? 0], o + 3);
+      pulseBasisAt(out, o, e.src, e.find(x, y, z), centre, x, y, z);
     };
     const fill = (k: number, idx: number, mesh: Slice1Mesh, x: number, y: number, z: number): void => {
       const o = row * ROW;

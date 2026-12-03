@@ -15,7 +15,10 @@ const FOLLOW = interactionConfig.follow;
 
 export const INSTRUMENT_CONTROL_CONFIG = config.instrumentControl; // values in src/core/config.ts
 
-export type InstrumentControlConfig = typeof INSTRUMENT_CONTROL_CONFIG;
+/** coneDeg widened to number (T1135: slice 1 passes its own cone). */
+export type InstrumentControlConfig = Omit<typeof INSTRUMENT_CONTROL_CONFIG, 'coneDeg'> & {
+  readonly coneDeg: number;
+};
 export type InstrumentPhase = 'parked' | 'inserting' | 'placed' | 'manual' | 'withdrawing';
 export type SnapResult = { ok: true; point: Vector3 } | { ok: false; reason: string };
 

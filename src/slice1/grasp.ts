@@ -8,7 +8,12 @@
 import type { SimS1 } from './load';
 import type { slice1Config } from './slice1.config';
 import type { LobeBody } from './tets';
-import type { XpbdWorld } from './xpbd';
+import type { ConstraintBlock, XpbdWorld } from './xpbd';
+
+/** Skin-stretch limit statistic: the 99th percentile of surface-edge stretch (ROUND_3 §5). */
+const SKIN_PERCENTILE = 0.99;
+/** Size of the grasp state buffer `v` (slot map documented at its declaration). */
+const V_SLOTS = 36;
 
 type GraspCfg = (typeof slice1Config)['sim']['grasp'];
 
@@ -151,6 +156,7 @@ export function lobeRotation(
 export function buildGrasp(world: XpbdWorld, sim: SimS1, lobe: LobeBody, cfg: GraspCfg): Slice1Grasp {
   const firstSlot = world.targetCount;
   for (let i = 0; i < cfg.maxNodes; i++) world.addTarget(lobe.first, cfg.compliance);
+  world.vMax.fill(cfg.nodeMaxSpeed, lobe.first, lobe.first + lobe.count); // T1133: lobe node speed cap
   const node = new Int32Array(cfg.maxNodes); // held world particle per slot
   const off = new Float64Array(cfg.maxNodes * 3); // squeezed offset from the jaw point
   const h = Float64Array.from(sim.meta.hilum_pivot);
@@ -172,13 +178,15 @@ export function buildGrasp(world: XpbdWorld, sim: SimS1, lobe: LobeBody, cfg: Gr
       (lobe.rest[a * 3 + 2] ?? 0) - (lobe.rest[b * 3 + 2] ?? 0),
     ),
   );
-  const top = new Float64Array(Math.max(1, E.length - Math.floor(0.99 * (E.length - 1))));
+  const top = new Float64Array(Math.max(1, E.length - Math.floor(SKIN_PERCENTILE * (E.length - 1))));
   const skinReason = `lobe surface stretched past ${cfg.lobeSkinStretchLimit}`;
   // v: [0..2] jaw, [3..5] desired tip, [6..8] tip→jaw offset, [9..11] grab jaw, [12..14] stop point,
   //    [15] held, [16] stop active, [17] fraction, [18] jaw at the sweep limit, [19] skin stretch p99,
   //    [20] scripted pull on, [21] its target angle (rad), [22] its angle now, [23] bodyTurnDeg, [24] skin over,
-  //    [25..27] grasp point (held tissue), [28] jaw sweep (deg)
-  const v = new Float64Array(29);
+  //    [25..27] grasp point (held tissue), [28] jaw sweep (deg), T1133: [29..31] this frame's jaw goal (the jaw
+  //    walks to it per substep), [32] release ease time left (s), [33] release damping time left (s),
+  //    [34] slots still easing out, [35] a substep held the jaw at the skin limit this frame
+  const v = new Float64Array(V_SLOTS);
   const pos = world.pos;
 
   /** Angle (rad) at H between the grab point (v[9..11]) and p. */
@@ -194,7 +202,7 @@ export function buildGrasp(world: XpbdWorld, sim: SimS1, lobe: LobeBody, cfg: Gr
       cz = ax0 * by - ay0 * bx;
     return Math.atan2(Math.hypot(cx, cy, cz), ax0 * bx + ay0 * by + az0 * bz);
   };
-  const skinP99 = (): number => {
+  const skinP99 = (pos: Float64Array): number => {
     top.fill(0);
     const K = top.length;
     for (let e = 0; e < ea.length; e++) {
@@ -217,16 +225,48 @@ export function buildGrasp(world: XpbdWorld, sim: SimS1, lobe: LobeBody, cfg: Gr
     return top[K - 1] ?? 0;
   };
 
-  const open = (): void => {
-    for (let k = 0; k < cfg.maxNodes; k++) world.releaseTarget(firstSlot + k);
+  const endDamp = (): void => {
+    v[33] = 0;
+    world.setDampMul(lobe.first, lobe.count, 1);
+    world.extraPlanePasses = 0;
+  };
+  /** Readouts back to "open" (the T1131 review fix: no stale fraction / skin / sweep after open). */
+  const clearReadouts = (): void => {
     v[15] = 0;
     v[16] = 0;
     v[18] = 0;
+    v[17] = 0;
+    v[19] = 0;
     v[20] = 0;
     v[24] = 0;
+    v[28] = 0;
+  };
+  /** Hard release of every slot (a new close; the end of the release ease). */
+  const drop = (): void => {
+    for (let k = 0; k < cfg.maxNodes; k++) {
+      world.releaseTarget(firstSlot + k);
+      world.tAlpha[firstSlot + k] = cfg.compliance;
+    }
+    v[32] = 0;
+    v[34] = 0;
+  };
+  /** T1133: jaws open: the held targets ease out over graspReleaseEaseS; the lobe is damped harder for releaseDampS
+   *  and its contacts get extra passes while it springs back into its neighbours. */
+  const open = (): void => {
+    const n = v[15] ?? 0;
+    if (n) {
+      v[34] = n;
+      v[32] = cfg.graspReleaseEaseS;
+      v[33] = cfg.releaseDampS;
+      world.setDampMul(lobe.first, lobe.count, cfg.releaseDampMul);
+      world.extraPlanePasses = cfg.releasePlanePasses;
+    } else if (!v[34]) drop();
+    clearReadouts();
   };
   const close = (x: number, y: number, z: number): number => {
-    open();
+    drop();
+    endDamp();
+    clearReadouts();
     let best = -1;
     let bd = cfg.nearM * cfg.nearM;
     for (let s = 0; s < lobe.surface.length; s++) {
@@ -263,6 +303,9 @@ export function buildGrasp(world: XpbdWorld, sim: SimS1, lobe: LobeBody, cfg: Gr
       k++;
     }
     v.set([cx, cy, cz, x, y, z, cx - x, cy - y, cz - z, cx, cy, cz], 0);
+    v[29] = cx;
+    v[30] = cy;
+    v[31] = cz;
     for (let i = 0; i < k; i++) world.tMaxF[firstSlot + i] = cfg.graspMaxForceN / k; // the jaw's force cap, shared
     v[15] = k;
     v[16] = 0;
@@ -305,7 +348,30 @@ export function buildGrasp(world: XpbdWorld, sim: SimS1, lobe: LobeBody, cfg: Gr
     v[4] = (h[1] ?? 0) + ry * c + (kz * rx - kx * rz) * s + ky * d * (1 - c) - (v[7] ?? 0);
     v[5] = (h[2] ?? 0) + rz * c + (kx * ry - ky * rx) * s + kz * d * (1 - c) - (v[8] ?? 0);
   };
+  /** T1133: release ease (compliance geometric, force cap linear, held → free) and the damping window. */
+  const releaseTick = (dt: number): void => {
+    const m = v[34] ?? 0;
+    if (m) {
+      const left = (v[32] ?? 0) - dt;
+      v[32] = left;
+      if (left <= 0) drop();
+      else {
+        const s = 1 - left / cfg.graspReleaseEaseS;
+        const a = cfg.compliance * (cfg.graspReleaseFreeCompliance / cfg.compliance) ** s;
+        const f = ((1 - s) * cfg.graspMaxForceN) / m;
+        for (let k = 0; k < m; k++) {
+          world.tAlpha[firstSlot + k] = a;
+          world.tMaxF[firstSlot + k] = f;
+        }
+      }
+    }
+    if (v[33]) {
+      v[33] = (v[33] ?? 0) - dt;
+      if ((v[33] ?? 0) <= 0) endDamp();
+    }
+  };
   const pre = (dt: number): void => {
+    releaseTick(dt);
     const n = v[15] ?? 0;
     world.setSubstepMul(n ? cfg.graspSubstepMul : 1);
     if (!n) return;
@@ -365,17 +431,65 @@ export function buildGrasp(world: XpbdWorld, sim: SimS1, lobe: LobeBody, cfg: Gr
       if (v[20]) v[21] = v[22] ?? 0; // scripted pull: hold the hinge angle reached
     }
     v[28] = (ang * 180) / Math.PI;
-    v[0] = jx;
-    v[1] = jy;
-    v[2] = jz;
-    for (let k = 0; k < n; k++)
-      world.setTarget(
-        firstSlot + k,
-        jx + (off[k * 3] ?? 0),
-        jy + (off[k * 3 + 1] ?? 0),
-        jz + (off[k * 3 + 2] ?? 0),
-      );
+    v[29] = jx;
+    v[30] = jy;
+    v[31] = jz;
   };
+  /** T1133, each substep: the jaw walks toward this frame's goal at graspMaxSpeed; a step away from the grab point
+   *  is not taken while the lobe surface p99 (last solved state) is over the limit: the jaw holds in that substep. */
+  const walk: ConstraintBlock = {
+    beginSubstep(): void {
+      const n = v[15] ?? 0;
+      if (!n) return;
+      let jx = v[0] ?? 0,
+        jy = v[1] ?? 0,
+        jz = v[2] ?? 0;
+      const dx = (v[29] ?? 0) - jx,
+        dy = (v[30] ?? 0) - jy,
+        dz = (v[31] ?? 0) - jz;
+      const len = Math.hypot(dx, dy, dz);
+      if (len > 1e-12) {
+        const f = Math.min(1, (cfg.graspMaxSpeed * world.h) / len);
+        const nx = jx + dx * f,
+          ny = jy + dy * f,
+          nz = jz + dz * f;
+        const out =
+          Math.hypot(nx - (v[9] ?? 0), ny - (v[10] ?? 0), nz - (v[11] ?? 0)) >
+          Math.hypot(jx - (v[9] ?? 0), jy - (v[10] ?? 0), jz - (v[11] ?? 0));
+        if (!out || skinP99(world.prev) <= cfg.lobeSkinStretchLimit) {
+          jx = nx;
+          jy = ny;
+          jz = nz;
+        } else {
+          // tripped: the jaw target holds where the held tissue is (no pull left in the violating direction)
+          jx = jy = jz = 0;
+          const pr = world.prev;
+          for (let k = 0; k < n; k++) {
+            const o = (node[k] ?? 0) * 3;
+            jx += (pr[o] ?? 0) - (off[k * 3] ?? 0);
+            jy += (pr[o + 1] ?? 0) - (off[k * 3 + 1] ?? 0);
+            jz += (pr[o + 2] ?? 0) - (off[k * 3 + 2] ?? 0);
+          }
+          jx /= n;
+          jy /= n;
+          jz /= n;
+          v[35] = 1;
+        }
+        v[0] = jx;
+        v[1] = jy;
+        v[2] = jz;
+      }
+      for (let k = 0; k < n; k++)
+        world.setTarget(
+          firstSlot + k,
+          jx + (off[k * 3] ?? 0),
+          jy + (off[k * 3 + 1] ?? 0),
+          jz + (off[k * 3 + 2] ?? 0),
+        );
+    },
+    solve(): void {},
+  };
+  world.blocks.push(walk);
   /** Reflection fraction: the held tissue's grasp point (mean held position − mean offset) swept about H ÷ 90°. */
   const measure = (): number => {
     const n = v[15] ?? 0;
@@ -398,9 +512,10 @@ export function buildGrasp(world: XpbdWorld, sim: SimS1, lobe: LobeBody, cfg: Gr
     v[23] = (lobeRotation(pos, lobe.first, lobe.rest, lobe.count, h, q) * 180) / Math.PI; // debug readout
     v[17] = measure();
     if (!v[15]) return;
-    v[19] = skinP99();
+    v[19] = skinP99(pos);
     v[24] = (v[19] ?? 0) > cfg.lobeSkinStretchLimit ? 1 : 0;
-    const over = limitHit || v[24] === 1;
+    const over = limitHit || v[24] === 1 || v[35] === 1;
+    v[35] = 0;
     if (over && !v[16]) {
       // stop where the tissue is (the jaw leads it; stopping the jaw alone lets the lobe keep stretching)
       v[12] = v[25] ?? 0;

@@ -496,6 +496,7 @@ export const config = {
     withdrawDurationMs: 450,
     depthM: { min: 0.04, max: 0.22 }, // tip past the pleura; parked tip sits at min ("just inside")
     coneDeg: 75, // shaft vs. port axis (intercostal space limits the pivot)
+    slice1ConeDeg: 85, // T1135 `?slice=s1` only: the blockout middle lobe's visible face is 75–82° off the inferior port
     steerRadPerPx: 0.003, // shaft swing per pointer pixel
     jawPerS: 8, // jaw close/open rate, fraction per second
     wheelMetersPerPx: 0.0001, // insert/withdraw per wheel deltaY pixel

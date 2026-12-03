@@ -287,3 +287,67 @@ Wall-clock 1.6 h of 3 h · tokens incl. cache 22.35 M of 30 M (75 %; stopped bef
 - Task: Slice 1 round 3 (T1121–T1127), data v2.
 - Result: **Reflection 0.30 reached with pulse on, no stretch limit first** (lift 35 mm, skin p99 1.33, rod 1.030). Red: idle settle 4.13 mm vs 3 mm (T1122, stopped after 2 attempts) and the torture test (4 inverted while held, sink 4.35 mm after release, skin p99 1.717). Fused-zone worst vertex 1.74 mm. QA review not run (token cap).
 - Next: owner answers to the four questions above; then a lobe-body convergence/release-damping task and a beat-3 camera decision.
+
+## Round 4 (T1131–T1137, spec `docs/slice1/ROUND_4.md`, started 2026-12-03 11:29Z; base commit 68f0b05)
+Fresh builder per task; T1132 ∥ T1133 and T1135 ∥ T1133b ran in parallel on disjoint files. New work stopped at 21.8 M tokens (73 % of 30 M; 70 % stop line) after T1133b, so **task 4 (fused-zone falloff) and task 6 (beat-3 camera, frames, webm) were not started**. The QA review (task 7) ran as reserved.
+
+### Per task
+| Task | Result | Numbers |
+|---|---|---|
+| 1 Review + fix (T1131) | DONE | Reviewer: A 3 + 1 note, B 1 + 2 notes, C 5 (list below). Fixed by the orchestrator (5 lines, too small for a builder): A1, B6 |
+| 2 Idle-settle measure (T1132) | Done as specified; **test red** | Settle = max over the last breath cycle of pulse-free displacement: **3.688 mm** (was 4.13 raw) vs 3 mm. Peak: node 325, rest (−55.9, 59.2, 33.0) mm, hilum_weight 0 (far edge), direction (−0.17, −0.93, 0.34) — gravity sag; lobe mean (−0.45, −2.64, 0.60) mm. Drift 0, 0 inverted, sink 0.018 mm. Nothing else changed |
+| 3 Stability (T1133, T1133b) | **PASS** (2nd attempt) | Torture: **0 inverted, sink 0.672 mm, reflection max 0.170, rod 1.019, skin 1.611 (< 1.62)**, no NaN (round 3: 4 / 4.35 mm / 1.717). Cause: the inversion guards ran after contacts and re-inflated tets squeezed against the RLL, pushing surface nodes 1.0–1.7 mm in; guards now keep nodes within 0.2 mm of their plane, `guardPasses` 3 + 1 rescue pass at 0.1 of the floor; nodes faster than 0.1 m/s are re-queried every sub-step (5 mm cut-off). Release ease 0.35 s, damping ×4 for 0.6 s + 1 extra plane pass, node speed cap 0.25 m/s, `graspMaxSpeed` 0.08, skin-limit jaw hold. After-release sink 0.036 mm. Solver p95: torture 3.67, idle 3.64, **scripted pull 5.97 ms** (at the 6 ms budget). Skin margin 0.009; results swing with small tuning |
+| 4 Fused zone | **Not started** (token stop line) | round-3 worst vertex 1.74 mm stands |
+| 5 Owner can drive it (T1135) | **PASS** | Playwright `tests/e2e/slice1-drive.spec.ts` (mouse, as in `docs/slice1/TRY_IT.md`): **reflection 0.298**, release held 0, no NaN, 0 inverted, 0 console errors, 0 new programs. Blockers found and fixed behind the flag: (a) picker knew only the base model and the v10 lobe is hidden → click-time pick wrapper maps `bo_lobe_RML` hits to `lung_middle_lobe_right`; (b) the lobe face is 75–82° off the inferior port axis, past the 75° cone → 85° under the flag (`instrumentControl.slice1ConeDeg`); (c) during a pull the app tip rides a vertex of the hidden v10 lobe that never updates → the app's own left-drag moves the jaw target in the view plane through the grasp point, ×3 cursor travel (`drive.dragGain`); (d) the old shader grasp offset did reach `bo_lobe_RML` → zeroed for its materials, cache key kept. Slice warning text without "fascia" + "Middle lobe reflection x.xx (limit 0.30)" read-out via `note()` on the existing component; the app's fascia over-pull warning is silenced under the flag. Instrument e2e (insertion, actions ×2, instruments, ports ×2, retraction ×2) 9/9 |
+| 6 Beat-3 camera + frames | **Not started** (token stop line) | frames in `qa/frames/S1/` are round 3's; beat 3 does not show the lifted lobe |
+| 7 QA (T1137) | ran | verdict below, unedited |
+
+### Task 1 reviewer's defect list
+| # | Group | Defect | Status |
+|---|---|---|---|
+| A1 | wrong behaviour | `grasp.open()` left fraction / skin p99 / jaw sweep at their last held values after release | **fixed** (zeroed in `open()`) |
+| A2 | note | reflection clamp alone shows the warning with `limitHit` false / no reason (consistent with spec: it is not a vessel limit) | not fixed (note) |
+| A3 | wrong behaviour | fused-zone worst vertex 1.74 mm, not re-measured at 0.30 | not fixed (task 4 not started) |
+| A4 | known | idle settle red | task 2 |
+| B5 | note | `console.warn` in `onBeforeCompile` (compile time only) | acceptable |
+| B6 | rule break | inline 29 and 0.99 in grasp.ts | **fixed** as named consts (QA: 0.99 should move to config — open) |
+| B7 | note | 0.95 in `stats()` (debug only) | acceptable |
+| C8 | method change | rods (b) reads the reason when the flag rises; no longer asserts the limit stays raised while held | not fixed |
+| C9 | method change | clamp test path moved to `suggested_grasp_point`; nothing asserts the skin limit stops a pull | not fixed |
+| C10 | dead code | `slice1-cloth.test.ts` `describe.skip`, cloth path dead in v2 | not fixed |
+| C11 | weak test | pulse test checks tie counts, not that tie/shift rows are written | not fixed |
+| C12 | weak test | `≥ 0` sanity checks in follow/load tests | not fixed |
+
+### Changed config (src/slice1/slice1.config.ts unless noted)
+`graspReleaseEaseS` 0.35, `graspReleaseFreeCompliance` 0.1, `releaseDampMul` 4, `releaseDampS` 0.6, `releasePlanePasses` 1, `nodeMaxSpeed` 0.25, `graspMaxSpeed` 0.15 → 0.08; `guardContactMargin` 0.0002, `guardContactKeep` 0.2, `guardPasses` 2 → 3, `guardRescuePasses` 1, `guardRescueFrac` 0.1, `substepRefreshSpeed` 0.1, `substepQuery` 0.005; `drive.dragGain` 3; `src/core/config.ts` `instrumentControl.slice1ConeDeg` 85.
+
+### QA verdict (T1137, unedited)
+> PASS-with-defects (verdict: not clean, because the idle settle test is red)
+>
+> Tasks 4 (fused-zone falloff) and 6 (beat-3 camera and frames) are not done, as stated. They are not counted as code failures.
+>
+> Checks run: `tsc --noEmit` is clean and `npm run lint` is clean. The 5 slice1 test files and `strain-warning.test.ts`: 40 pass, 1 fail, 4 skipped. The 4 skipped are all in `tests/unit/slice1-cloth.test.ts`; I did not check why. The failure is `tests/unit/slice1-tets.test.ts` "60 s idle, pulse on: settle ≤ 3 mm". Settle is 3.688 mm against the 3 mm bound.
+>
+> Defects:
+> 1. `tests/unit/slice1-tets.test.ts` (idle settle test), HIGH. The assertion is still red at 3.688 mm against the 3 mm bound. The bound was not loosened. T1132 added a pulse-free measure (max over the last breath, per-node pulse basis), but it did not bring settle under 3 mm. The cause is unresolved and the test diagnostics now print the peak node.
+> 2. `src/slice1/grasp.ts:14`, LOW. `SKIN_PERCENTILE = 0.99` is a tuning constant in the module. CLAUDE.md says config, not magic numbers, so it belongs in `slice1.config.ts`.
+> 3. `tests/unit/slice1-grasp.test.ts` (~154), INFO. The added release-ease wait loop is allowed and matches the new `graspReleaseEaseS`. No bound changed.
+> 4. `tests/unit/slice1-tets.test.ts`, INFO. The test changes are confined to the settle measure (task 2). No bound was changed and nothing else was loosened.
+>
+> Findings: Flag-off path: `src/app/wireM4.ts`, `src/sim/instrumentControl.ts`, `src/core/config.ts`, `src/ui/strainWarning.ts` and `src/content/practiceText.ts` leave the unflagged behaviour unchanged. `wireM4.ts`: the cone swap and the `overPull` suppression are both gated on `SLICE1`; `gripTip` is read-only. `strainWarning.ts`: `hide()` now tests `shown` instead of `kind`; this is equivalent unless `note()` is used; `lines` defaults to `STRAIN_TEXT`. `instrumentControl.ts`: only the type widened. `practiceText.ts` and `core/config.ts`: additions only. Rule breaks: none found by spot-check of the sub-step and tick paths. The arrow closures in `grasp.ts` are created once at construction, and the new buffers are allocated at construction. The only `console.info` is in `src/slice1/index.ts:100`, which runs at init and not in the loop. I found no shader-program path. I did not read `src/slice1/driveGrasp.ts` in full. Task 1: `open()` and the named consts exist in `grasp.ts`; I did not verify each spec bullet in detail. TRY_IT.md vs `slice1-drive.spec.ts`: not compared, because the budget ran out. Unchecked. Frame: `qa/frames/S1/beat3_retract.png` does not show a lifted lobe. It shows a close-up of the orange lobe surface with the over-stretch warning, and no hilum or retraction context. This is consistent with task 6 not being done.
+
+### Checks (orchestrator, 13:02Z; logs `qa/logs/R4-*.log`)
+`npm run build` 0 · `npm run lint` 0 (QA) · `tsc --noEmit` 0 (QA) · unit: exit 1, **1 failure — `slice1-tets` idle settle 3.688 mm**; torture, clamp, scripted pull, rods, data, follow, pulse, strain-warning green (cloth suite skipped) · e2e (run separately; `check` stops at the unit stage): **98 passed, 12 skipped, 1 failed = `retraction.spec.ts:86`** (the known flaky spec; not fixed here per the prompt — it passed in T1135's targeted run and in round 3's full run, and QA found the flag-off path unchanged, but this run does not prove it unrelated) · new `slice1-drive.spec.ts` passed · `perf:probe`: programs 64 → 64 after ready (flag off), p95 16.8 ms headless SwiftShader (not real fps). Slice solver headless: idle 3.64, torture 3.67, scripted pull 5.97 ms p95 (≤ 6 ms, no margin). No server left running.
+
+### Time and tokens (11:29Z → 13:02Z)
+Wall-clock 1.4 h of 3 h · tokens incl. cache 23.5 M of 30 M (78 %; new work stopped at 21.8 M = 73 %, then QA + checks) · non-cache 0.20 M of 2 M. T1135 (driving) alone cost about 10 M (one builder, 100 tool calls).
+
+### Questions for the owner
+1. Idle settle 3.688 mm at the far edge (node 325, gravity sag) with the 6 ms budget fixed: accept a stiffer far region, more solver work at idle only, or a bound of ~4 mm for the far edge?
+2. Driving: the drag moves the jaw in the view plane at ×3 cursor travel. Does that feel right on your laptop, or should depth (scroll) move it too?
+3. Next round: tasks 4 and 6 carry over (fused-zone falloff; beat-3 camera, frames, webm). Same caps?
+
+### Status
+- Task: Slice 1 round 4 (T1131–T1137).
+- Result: **Owner can drive it** (app grasper via the inferior port, mouse → reflection 0.298, clean release; `docs/slice1/TRY_IT.md`). **Torture green.** Red: idle settle 3.688 mm vs 3. Tasks 4 and 6 not started (token stop line). QA: PASS-with-defects.
+- Next: owner tries TRY_IT.md; answers on settle and drag feel; tasks 4 + 6 next round.

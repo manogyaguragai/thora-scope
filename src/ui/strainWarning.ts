@@ -13,6 +13,8 @@ export interface StrainWarning {
   readonly kind: StrainKind | null;
   show(kind: StrainKind): void;
   hide(): void;
+  /** T1135: an informative line without the warning sign (kind stays null); writes only when the text changes. */
+  note(line: string): void;
 }
 
 /** Minimal document surface used (lets unit tests pass a stub). */
@@ -23,7 +25,11 @@ export interface DocLike {
 let active: StrainWarning | null = null;
 
 /** Build the warning once (call at load) inside `host`; it becomes the target of show/hideStrainWarning. */
-export function mountStrainWarning(host: HTMLElement, doc: DocLike = document): StrainWarning {
+export function mountStrainWarning(
+  host: HTMLElement,
+  doc: DocLike = document,
+  lines: Readonly<Record<StrainKind, string>> = STRAIN_TEXT,
+): StrainWarning {
   const el = doc.createElement('div');
   el.className = 'strain-warning';
   el.setAttribute('role', 'status');
@@ -38,6 +44,7 @@ export function mountStrainWarning(host: HTMLElement, doc: DocLike = document): 
   el.append(sign, text);
   host.append(el);
   let kind: StrainKind | null = null;
+  let shown = '';
   const w: StrainWarning = {
     el,
     get kind() {
@@ -47,13 +54,21 @@ export function mountStrainWarning(host: HTMLElement, doc: DocLike = document): 
       if (kind === k) return;
       kind = k;
       el.dataset.kind = k;
-      text.textContent = STRAIN_TEXT[k];
+      text.textContent = shown = lines[k];
       el.hidden = false;
     },
     hide() {
-      if (kind === null) return;
+      if (!shown) return;
       kind = null;
+      shown = '';
       el.hidden = true;
+    },
+    note(line) {
+      if (kind === null && shown === line) return;
+      kind = null;
+      el.dataset.kind = 'note';
+      text.textContent = shown = line;
+      el.hidden = false;
     },
   };
   active = w;

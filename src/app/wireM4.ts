@@ -45,6 +45,7 @@ import {
 import { dissectionConfig } from '../sim/dissection.config';
 import { STRAIN_HINT } from '../content/practiceText';
 import { mountStrainWarning } from '../ui/strainWarning';
+import { isSlice1 } from '../slice1/flag';
 import { Dissection } from './dissection';
 import type { JawTool } from '../sim/actions/staple';
 import { getStumps, setStumpHeartbeat } from '../scene/stumps';
@@ -141,6 +142,9 @@ export interface M4 {
   readonly clamped: string | null;
   /** T840: lymph node in the jaws (it follows the tip until withdrawn), null = none. */
   readonly grasped: string | null;
+  /** T1135 (slice 1 drive): the hand's grasper gripping a lobe (retraction slot engaged, pressed or kept after the
+   *  drag) → its tip (world) into `out` and the lobe's target id; null = jaws open / not gripping. Read only. */
+  gripTip: (out: Vector3) => string | null;
   /** T840: called when a node is taken out (hidden) with its name and bed point (shared vector: copy it). Starts
    *  with the node-bed ooze (startOoze); T844 may add practice hooks. */
   readonly onNodeRemoved: ((name: string, point: Vector3) => void)[];
@@ -208,6 +212,7 @@ export interface M4 {
 const A = config.actions;
 const ENG = instrumentAnim.engage; // T841 jaws engaged across a structure
 const IC = config.instrumentControl;
+const SLICE1 = isSlice1(); // T1135 slice 1 (`?slice=s1`)
 const FIN = config.finish;
 const BRONCHUS = FIN.bronchus[0];
 const SKIP_TARGETS = 'input, select, textarea, [contenteditable], dialog';
@@ -323,7 +328,9 @@ export function wireM4(ctx: M4Context): M4 {
   scene.add(inst.root, fx.group, staples.group, water.mesh, hands.root);
   const stump = new Vector3(...(TARGET_BY_ID.get(FIN.stump)?.point ?? [0, 0, 0]));
 
-  const control = new InstrumentController();
+  // T1135: the slice-1 middle lobe's visible face sits 75–82° off the inferior port's axis (outside the 75° cone):
+  // with the flag on the instrument pivots a little further so the app's grasper can reach it from that port.
+  const control = new InstrumentController(SLICE1 ? { ...IC, coneDeg: IC.slice1ConeDeg } : IC);
   const occupancy = new PortOccupancy(ports);
   const enc = new Encircle();
   const fire = new StapleFire();
@@ -2134,6 +2141,11 @@ export function wireM4(ctx: M4Context): M4 {
     get grasped() {
       return grab.name;
     },
+    gripTip(out) {
+      if (m4.tool !== 'grasper' || act.slot < 0 || !act.target) return null;
+      out.copy(control.tipPos);
+      return act.target;
+    },
     fissure: null,
     onNodeRemoved: [],
     heldShown: () => userHeld.filter((h) => h.obj?.visible).length,
@@ -2297,7 +2309,8 @@ export function wireM4(ctx: M4Context): M4 {
         if (gauzeSoak < r.gauzeMax && (tool === 'sponge' || tool === 'peanut') && m4.bleedNear?.(point))
           inst.setSoil('gauze', (gauzeSoak = Math.min(r.gauzeMax, gauzeSoak + (r.gauzePerS * dt) / 1000)));
       }
-      if (retract.limit.overPull) strain.show('overPull');
+      // T1135: with slice 1 on, its own warning reports the lobe's limit (the hidden v10 lobe's cap stays silent).
+      if (retract.limit.overPull && !SLICE1) strain.show('overPull');
       else if (strain.kind === 'overPull' || (strain.kind === 'noFreeWindow' && tool !== 'stapler'))
         strain.hide();
       fx.update(dt / 1000);

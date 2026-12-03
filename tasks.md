@@ -157,6 +157,14 @@ Architecture (orchestrator): all new code in `src/slice1/` (flag, config, loader
 - [x] T1125 (built: scripted pull reaches 0.2998, no stretch limit first; clamp test green; torture red: 4 inverted, sink 4.35 mm, skin p99 1.717) Reflection = grasp-point sweep about pivot; 27° clamp; lobeSkinStretchLimit 1.6; jaw 8 mm
 - [x] T1126 (built: camera_beat1 exact; beat1/2/3 png + beat3_10s.webm; beat3 shows the lobe out of view) Beat-1 camera from data; frames beat1/2/3 + 10 s webm
 - [x] T1127 (split into T1125/T1126; unit 2 red: idle settle, torture; e2e 98/0 failed) Tests: torture bounds, real-limit clamp, v2 data tests; npm run check
+### Round 4 — playable and stable (owner prompt 2026-12-03, spec docs/slice1/ROUND_4.md). Fresh builder per task; stop new work at 70 %; QA (T1137) reserved. Caps 3 h / 30 M / 2 M from 11:29Z.
+- [x] T1131 (review: A3/B1/C5; fixed A1 grasp readouts reset on open, B6 named consts) Review round-3 code (read-only) + one fix pass (<30-line wrong-behaviour/rule-break items)
+- [x] T1132 (done as specified; still red: pulse-free settle 3.689 mm at node 325, far edge, sag −y) Idle-settle test: pulse-free displacement, max over last breath cycle
+- [x] T1133 (T1133b: torture green — 0 inverted, sink 0.672 mm, skin 1.611; attempt 1: release ease/damping, node speed cap, skin hold in; torture red: 4 inverted + sink 1.57 mm during pull; skin passes) → T1133b Release ease + damping, node speed clamp, graspMaxSpeed 0.08, skin-limit hold; torture green
+- [>] T1134 (not started: token stop line) Fused zone flat-top falloff (5 mm) + gap metric on handle; max < 1 mm at 0.30
+- [x] T1135 (built: app grasper drives slice grasp by mouse, Playwright 0.298 + clean release; TRY_IT.md) Owner can drive it: app grasper via port_inferior_8ICS; TRY_IT.md; Playwright ≥ 0.25
+- [>] T1136 (not started: token stop line) Beat-3 camera (config camera_beat3, eased) + frames + webm + beat3_wide
+- [x] T1137 (QA: PASS-with-defects; e2e 98 passed / 1 failed = retraction.spec.ts:86) End-of-round QA review (must run)
 - [~] T1106 Step 7 — perf:probe with flag (solver ms mean/p95/worst, counts), owner command line, frames beat1/2/3 + 10 s capture to qa/frames/S1/, npm run check, docs/SLICE1_REPORT.md
 
 ## Hilum Slice — stage B (owner prompt 2026-11-20) — spec: docs/HILUM_SLICE_B.md

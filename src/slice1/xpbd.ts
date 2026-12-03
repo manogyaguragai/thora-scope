@@ -25,6 +25,14 @@ export interface XpbdParams {
   /** T1122b: passes per iteration of the cheap, load-carrying rows (distance, targets, blocks, contacts); the tet
    *  volume rows run once. Default 1. */
   stiffPasses?: number;
+  /** T1133b: an inversion guard does not push a node into a contact plane it is within this distance (m) of. */
+  guardContactMargin?: number;
+  /** T1133b: the contact-projected guard step is used only if it keeps this fraction of Σ w|∇C|² (else the full one). */
+  guardContactKeep?: number;
+  /** T1133b: extra guard passes after guardPasses over the still-inverted tets only (default 0). */
+  guardRescuePasses?: number;
+  /** T1133b: a rescue pass restores this fraction of the guard floor (default 1). */
+  guardRescueFrac?: number;
 }
 
 /** Extra constraint family (rods, bend, cloth attach …). solve() runs stiffPasses times per iteration, after the edges and targets and
@@ -54,6 +62,20 @@ export class XpbdWorld {
   readonly dampF: Float64Array;
   /** Per-particle damping rate (1/s), kept so dampF can follow a substep change. */
   private readonly dampRate: Float64Array;
+  /** T1133: per-particle damping multiplier (1 = normal; the grasp raises it on the lobe after release). */
+  private readonly dampMul: Float64Array;
+  /** T1133: per-particle speed cap (m/s) after each substep (params.maxSpeed unless set, e.g. lobe nodes). */
+  readonly vMax: Float64Array;
+  /** T1133: extra contact-plane passes at the end of each substep (the grasp sets it briefly after release). */
+  extraPlanePasses = 0;
+  /** T1133b: params.guardContactMargin (m); 0 = contact-blind inversion guards. */
+  private readonly guardMargin: number;
+  /** T1133b: params.guardContactKeep (fraction). */
+  private readonly guardKeep: number;
+  /** T1133b: params.guardRescueFrac. */
+  private readonly rescueFrac: number;
+  /** T1133b: one tet's four volume gradients (scratch, no per-substep allocation). */
+  private readonly gTmp = new Float64Array(12);
   particleCount = 0;
 
   // Distance: (a, b, rest, compliance).
@@ -113,6 +135,11 @@ export class XpbdWorld {
     this.gScale = new Float64Array(P).fill(1);
     this.dampF = new Float64Array(P).fill(Math.max(0, 1 - params.damping * this.h));
     this.dampRate = new Float64Array(P).fill(params.damping);
+    this.dampMul = new Float64Array(P).fill(1);
+    this.vMax = new Float64Array(P).fill(params.maxSpeed);
+    this.guardMargin = params.guardContactMargin ?? 0;
+    this.guardKeep = params.guardContactKeep ?? 0;
+    this.rescueFrac = params.guardRescueFrac ?? 1;
     this.dA = new Int32Array(cap.distance);
     this.dB = new Int32Array(cap.distance);
     this.dRest = new Float64Array(cap.distance);
@@ -152,7 +179,7 @@ export class XpbdWorld {
     this.pos[o + 2] = this.prev[o + 2] = z;
     this.invMass[i] = invMass;
     this.gScale[i] = gravityScale;
-    this.dampF[i] = Math.max(0, 1 - damping * this.h);
+    this.dampF[i] = Math.max(0, 1 - damping * (this.dampMul[i] ?? 1) * this.h);
     this.dampRate[i] = damping;
     this.particleCount = i + 1;
     return i;
@@ -224,7 +251,15 @@ export class XpbdWorld {
     this.h = 1 / (this.params.substepHz * m);
     this.invH2 = 1 / (this.h * this.h);
     for (let i = 0; i < this.particleCount; i++)
-      this.dampF[i] = Math.max(0, 1 - (this.dampRate[i] ?? 0) * this.h);
+      this.dampF[i] = Math.max(0, 1 - (this.dampRate[i] ?? 0) * (this.dampMul[i] ?? 1) * this.h);
+  }
+
+  /** T1133: damping × m on particles [first, first + count); rewrites their dampF (no allocation). */
+  setDampMul(first: number, count: number, m: number): void {
+    for (let i = first; i < first + count; i++) {
+      this.dampMul[i] = m;
+      this.dampF[i] = Math.max(0, 1 - (this.dampRate[i] ?? 0) * m * this.h);
+    }
   }
 
   /** Advance by a frame of dt seconds in fixed substeps (remainder past maxSubstepsPerFrame dropped). */
@@ -280,13 +315,20 @@ export class XpbdWorld {
         for (let b = 0; b < this.blocks.length; b++) this.blocks[b]?.solve(this);
         this.solvePlanes();
       }
+      for (let e = 0; e < this.extraPlanePasses; e++) this.solvePlanes(); // T1133: release window only
       // inversion guards last: they win over the sweep that would mirror a flat sliver (passes: T1110)
-      for (let g = 0; g < (this.params.guardPasses ?? 1); g++) this.solveVolume(1);
+      // T1133b: a pass that found no active guard changed nothing, so the passes after it would find none either
+      let live = 1;
+      for (let g = 0; g < (this.params.guardPasses ?? 1) && live > 0; g++) live = this.solveVolume(1);
+      // T1133b: then only the guards whose tet is still inverted (inside a hard-driven grasp bite)
+      for (let g = 0; g < (this.params.guardRescuePasses ?? 0) && live > 0; g++)
+        live = this.solveVolume(1, true);
     }
-    const vmax = this.params.maxSpeed;
-    const vmax2 = vmax * vmax;
+    const vMax = this.vMax;
     for (let i = 0; i < P; i++) {
       const o = i * 3;
+      const vmax = vMax[i] ?? 0;
+      const vmax2 = vmax * vmax;
       let vx = ((pos[o] ?? 0) - (prev[o] ?? 0)) / h;
       let vy = ((pos[o + 1] ?? 0) - (prev[o + 1] ?? 0)) / h;
       let vz = ((pos[o + 2] ?? 0) - (prev[o + 2] ?? 0)) / h;
@@ -337,7 +379,9 @@ export class XpbdWorld {
 
   /** C = V − V0, V = (x1−x0)·((x2−x0)×(x3−x0)) / 6. */
   /** guards 0: two-sided volume constraints; 1: one-sided inversion guards only. */
-  private solveVolume(guards: number): void {
+  /** Returns the number of rows solved (T1133b: a guard pass that solved none ends the guard passes). */
+  private solveVolume(guards: number, invertedOnly = false): number {
+    let active = 0;
     const pos = this.pos;
     const inv = this.invMass;
     const idx = this.vIdx;
@@ -365,33 +409,76 @@ export class XpbdWorld {
       const cy = (pos[o3 + 1] ?? 0) - y0;
       const cz = (pos[o3 + 2] ?? 0) - z0;
       // Gradients (÷6): g1 = b×c, g2 = c×a, g3 = a×b, g0 = −(g1 + g2 + g3).
-      const g1x = (by * cz - bz * cy) / 6;
-      const g1y = (bz * cx - bx * cz) / 6;
-      const g1z = (bx * cy - by * cx) / 6;
+      let g1x = (by * cz - bz * cy) / 6;
+      let g1y = (bz * cx - bx * cz) / 6;
+      let g1z = (bx * cy - by * cx) / 6;
       const vol = ax * g1x + ay * g1y + az * g1z;
       if (guards && vol >= (this.vRest[c] ?? 0)) continue; // guard inactive: skip the other gradients
-      const g2x = (cy * az - cz * ay) / 6;
-      const g2y = (cz * ax - cx * az) / 6;
-      const g2z = (cx * ay - cy * ax) / 6;
-      const g3x = (ay * bz - az * by) / 6;
-      const g3y = (az * bx - ax * bz) / 6;
-      const g3z = (ax * by - ay * bx) / 6;
-      const g0x = -(g1x + g2x + g3x);
-      const g0y = -(g1y + g2y + g3y);
-      const g0z = -(g1z + g2z + g3z);
+      if (invertedOnly && vol > 0) continue;
+      active++;
+      let g2x = (cy * az - cz * ay) / 6;
+      let g2y = (cz * ax - cx * az) / 6;
+      let g2z = (cx * ay - cy * ax) / 6;
+      let g3x = (ay * bz - az * by) / 6;
+      let g3y = (az * bx - ax * bz) / 6;
+      let g3z = (ax * by - ay * bx) / 6;
+      let g0x = -(g1x + g2x + g3x);
+      let g0y = -(g1y + g2y + g3y);
+      let g0z = -(g1z + g2z + g3z);
       const w0 = inv[i0] ?? 0;
       const w1 = inv[i1] ?? 0;
       const w2 = inv[i2] ?? 0;
       const w3 = inv[i3] ?? 0;
-      const den =
+      let den =
         w0 * (g0x * g0x + g0y * g0y + g0z * g0z) +
         w1 * (g1x * g1x + g1y * g1y + g1z * g1z) +
         w2 * (g2x * g2x + g2y * g2y + g2z * g2z) +
         w3 * (g3x * g3x + g3y * g3y + g3z * g3z);
+      if (guards && this.guardMargin > 0) {
+        // T1133b: a guard only grows the tet (dl > 0, moves along +g). Drop the part of a node's step that would
+        // push it into one of its contact planes, so a tet pressed flat on a neighbour re-inflates away from it.
+        // Valid XPBD step along g′: ∇C·g′ = |g′|² (g′ = g minus its inward normal part), so den = Σ w|g′|².
+        // If that leaves too little to work with (a tet whose every node is pinned on the plane) the full
+        // gradient is kept: no inversion beats no sink.
+        const G = this.gTmp;
+        G[0] = g0x;
+        G[1] = g0y;
+        G[2] = g0z;
+        G[3] = g1x;
+        G[4] = g1y;
+        G[5] = g1z;
+        G[6] = g2x;
+        G[7] = g2y;
+        G[8] = g2z;
+        G[9] = g3x;
+        G[10] = g3y;
+        G[11] = g3z;
+        let hit = this.guardProject(i0, 0);
+        hit = this.guardProject(i1, 3) || hit;
+        hit = this.guardProject(i2, 6) || hit;
+        hit = this.guardProject(i3, 9) || hit;
+        const dp = hit ? this.gradDen(w0, w1, w2, w3) : den;
+        if (hit && dp >= this.guardKeep * den) {
+          den = dp;
+          g0x = G[0] ?? 0;
+          g0y = G[1] ?? 0;
+          g0z = G[2] ?? 0;
+          g1x = G[3] ?? 0;
+          g1y = G[4] ?? 0;
+          g1z = G[5] ?? 0;
+          g2x = G[6] ?? 0;
+          g2y = G[7] ?? 0;
+          g2z = G[8] ?? 0;
+          g3x = G[9] ?? 0;
+          g3y = G[10] ?? 0;
+          g3z = G[11] ?? 0;
+        }
+      }
       const at = (this.vAlpha[c] ?? 0) * a2;
       if (den + at < 1e-30) continue;
       const lam = this.vLambda[c] ?? 0;
-      const dl = (-(vol - (this.vRest[c] ?? 0)) - at * lam) / (den + at);
+      const v0 = (this.vRest[c] ?? 0) * (invertedOnly ? this.rescueFrac : 1); // T1133b: rescue only just un-inverts
+      const dl = (-(vol - v0) - at * lam) / (den + at);
       this.vLambda[c] = lam + dl;
       const s0 = w0 * dl;
       const s1 = w1 * dl;
@@ -410,6 +497,51 @@ export class XpbdWorld {
       pos[o3 + 1] = (pos[o3 + 1] ?? 0) + s3 * g3y;
       pos[o3 + 2] = (pos[o3 + 2] ?? 0) + s3 * g3z;
     }
+    return active;
+  }
+
+  /** Σ w_j |g_j|² over gTmp's four gradients. */
+  private gradDen(w0: number, w1: number, w2: number, w3: number): number {
+    const G = this.gTmp;
+    let d = 0;
+    for (let j = 0; j < 12; j += 3) {
+      const w = j === 0 ? w0 : j === 3 ? w1 : j === 6 ? w2 : w3;
+      d += w * ((G[j] ?? 0) ** 2 + (G[j + 1] ?? 0) ** 2 + (G[j + 2] ?? 0) ** 2);
+    }
+    return d;
+  }
+
+  /** T1133b: remove from gTmp[off..off+3] its component into each contact plane particle p is touching
+   *  (n·(x − shift) − d < guardMargin). */
+  private guardProject(p: number, off: number): boolean {
+    const n = this.planeN[p] ?? 0;
+    if (n === 0) return false;
+    let hit = false;
+    const G = this.gTmp;
+    const pos = this.pos;
+    const sh = this.planeShift;
+    const pl = this.plane;
+    const o = p * 3;
+    const K = this.cap.planesPerParticle;
+    for (let k = 0; k < n; k++) {
+      const q = (p * K + k) * 4;
+      const nx = pl[q] ?? 0;
+      const ny = pl[q + 1] ?? 0;
+      const nz = pl[q + 2] ?? 0;
+      const c =
+        nx * ((pos[o] ?? 0) - (sh[o] ?? 0)) +
+        ny * ((pos[o + 1] ?? 0) - (sh[o + 1] ?? 0)) +
+        nz * ((pos[o + 2] ?? 0) - (sh[o + 2] ?? 0)) -
+        (pl[q + 3] ?? 0);
+      if (c >= this.guardMargin) continue;
+      const gn = (G[off] ?? 0) * nx + (G[off + 1] ?? 0) * ny + (G[off + 2] ?? 0) * nz;
+      if (gn >= 0) continue;
+      G[off] = (G[off] ?? 0) - gn * nx;
+      G[off + 1] = (G[off + 1] ?? 0) - gn * ny;
+      G[off + 2] = (G[off + 2] ?? 0) - gn * nz;
+      hit = true;
+    }
+    return hit;
   }
 
   /** C = |x − t|, zero rest length. */

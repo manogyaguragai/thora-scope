@@ -1,17 +1,17 @@
 {
-  "date": "2026-12-03T11:18:44.906Z",
+  "date": "2026-12-03T13:02:35.402Z",
   "headless": true,
   "gl": "real GPU (ANGLE/OpenGL)",
   "note": "Headless Chromium on the real GPU, driven by a test script (page.evaluate round-trips, GC calls): fps, frame times and long frames are NOT representative of a user session.",
   "script": "orbit + window.__sim.probeScript (guided steps 1–9, rig, outside, OLV, clamp, X-ray, M4) + 3 practice runs (PA01→PA33 + 1 complication)",
   "preset": "medium",
-  "benchmark": "[quality] benchmark 840 ms · high 8.4 ms/frame → high",
+  "benchmark": "[quality] benchmark 746 ms · high 8.4 ms/frame → high",
   "viewport": {
     "width": 1280,
     "height": 720
   },
-  "fcpMs": 72,
-  "readyMs": 4635,
+  "fcpMs": 88,
+  "readyMs": 4576,
   "transferMB": 25.53,
   "programs": {
     "before": 64,
@@ -24,19 +24,19 @@
       "drawCalls": 102,
       "triangles": 1544835,
       "longFrames": 1,
-      "frameTimeP95Ms": 16.8
+      "frameTimeP95Ms": 16.7
     },
     "orbit": {
       "drawCalls": 102,
       "triangles": 1544835,
       "longFrames": 0,
-      "frameTimeP95Ms": 16.8
+      "frameTimeP95Ms": 16.7
     },
     "scope-step1": {
       "drawCalls": 61,
       "triangles": 1269694,
       "longFrames": 0,
-      "frameTimeP95Ms": 16.8
+      "frameTimeP95Ms": 16.7
     },
     "scope-step2": {
       "drawCalls": 49,
@@ -47,8 +47,8 @@
     "scope-step3": {
       "drawCalls": 53,
       "triangles": 745158,
-      "longFrames": 0,
-      "frameTimeP95Ms": 16.7
+      "longFrames": 1,
+      "frameTimeP95Ms": 16.8
     },
     "scope-step4": {
       "drawCalls": 55,
@@ -60,31 +60,31 @@
       "drawCalls": 55,
       "triangles": 671230,
       "longFrames": 1,
-      "frameTimeP95Ms": 16.7
+      "frameTimeP95Ms": 16.8
     },
     "scope-step6": {
       "drawCalls": 55,
       "triangles": 643070,
-      "longFrames": 1,
-      "frameTimeP95Ms": 49.9
+      "longFrames": 0,
+      "frameTimeP95Ms": 16.7
     },
     "scope-step7": {
       "drawCalls": 62,
       "triangles": 727793,
       "longFrames": 0,
-      "frameTimeP95Ms": 16.8
+      "frameTimeP95Ms": 16.7
     },
     "scope-step8": {
       "drawCalls": 64,
       "triangles": 729610,
       "longFrames": 0,
-      "frameTimeP95Ms": 16.7
+      "frameTimeP95Ms": 16.8
     },
     "scope-step9": {
       "drawCalls": 34,
       "triangles": 554997,
       "longFrames": 0,
-      "frameTimeP95Ms": 16.7
+      "frameTimeP95Ms": 16.8
     },
     "scope-rig": {
       "drawCalls": 34,
@@ -93,20 +93,20 @@
       "frameTimeP95Ms": 16.7
     },
     "outside": {
-      "drawCalls": 102,
-      "triangles": 1564828,
-      "longFrames": 0,
-      "frameTimeP95Ms": 16.7
-    },
-    "olv": {
-      "drawCalls": 102,
-      "triangles": 1564828,
-      "longFrames": 0,
-      "frameTimeP95Ms": 16.7
-    },
-    "clamp": {
       "drawCalls": 96,
       "triangles": 1169920,
+      "longFrames": 0,
+      "frameTimeP95Ms": 16.8
+    },
+    "olv": {
+      "drawCalls": 97,
+      "triangles": 1169921,
+      "longFrames": 0,
+      "frameTimeP95Ms": 16.8
+    },
+    "clamp": {
+      "drawCalls": 97,
+      "triangles": 1169921,
       "longFrames": 0,
       "frameTimeP95Ms": 16.7
     },
@@ -114,7 +114,7 @@
       "drawCalls": 103,
       "triangles": 1564829,
       "longFrames": 0,
-      "frameTimeP95Ms": 16.7
+      "frameTimeP95Ms": 16.8
     },
     "opacity-cutaway": {
       "drawCalls": 103,
@@ -126,23 +126,23 @@
       "drawCalls": 114,
       "triangles": 1532022,
       "longFrames": 0,
-      "frameTimeP95Ms": 16.7
+      "frameTimeP95Ms": 16.8
     },
     "m4-tools": {
-      "drawCalls": 54,
-      "triangles": 764769,
+      "drawCalls": 113,
+      "triangles": 1532021,
       "longFrames": 1,
       "frameTimeP95Ms": 16.7
     },
     "m4-cautery": {
-      "drawCalls": 54,
-      "triangles": 762818,
+      "drawCalls": 53,
+      "triangles": 762817,
       "longFrames": 1,
-      "frameTimeP95Ms": 16.8
+      "frameTimeP95Ms": 33.4
     },
     "m4-staple": {
-      "drawCalls": 102,
-      "triangles": 1522048,
+      "drawCalls": 51,
+      "triangles": 760769,
       "longFrames": 1,
       "frameTimeP95Ms": 16.7
     },
@@ -164,12 +164,12 @@
     "before": 17.6,
     "after": 19.6
   },
-  "fpsHeadless": 37.5,
+  "fpsHeadless": 36,
   "frameTimeP95Ms": 16.8,
   "practice": {
     "runs": [
       {
-        "runMs": 47343,
+        "runMs": 47978,
         "programs": {
           "ready": 64,
           "after": 64
@@ -177,89 +177,89 @@
         "phases": {
           "practice": {
             "drawCalls": 69,
-            "triangles": 773090,
-            "longFrames": 120,
-            "frameTimeP95Ms": 116.7
-          },
-          "practice-complication": {
-            "drawCalls": 63,
-            "triangles": 769404,
-            "longFrames": 9,
-            "frameTimeP95Ms": 116.7
-          }
-        },
-        "longFrames": 129,
-        "maxFrameMs": 733,
-        "heapMB": {
-          "start": 17.4,
-          "end": 20.1,
-          "growthPct": 15.9
-        }
-      },
-      {
-        "runMs": 47428,
-        "programs": {
-          "ready": 64,
-          "after": 64
-        },
-        "phases": {
-          "practice": {
-            "drawCalls": 70,
             "triangles": 776089,
-            "longFrames": 122,
-            "frameTimeP95Ms": 116.7
+            "longFrames": 124,
+            "frameTimeP95Ms": 150
           },
           "practice-complication": {
             "drawCalls": 63,
             "triangles": 769404,
             "longFrames": 8,
-            "frameTimeP95Ms": 99.9
+            "frameTimeP95Ms": 116.6
           }
         },
-        "longFrames": 130,
-        "maxFrameMs": 883,
+        "longFrames": 132,
+        "maxFrameMs": 900,
         "heapMB": {
-          "start": 17.5,
-          "end": 20.1,
-          "growthPct": 15.2
+          "start": 17.4,
+          "end": 20.2,
+          "growthPct": 16.3
         }
       },
       {
-        "runMs": 47556,
+        "runMs": 48355,
         "programs": {
           "ready": 64,
           "after": 64
         },
         "phases": {
           "practice": {
-            "drawCalls": 70,
+            "drawCalls": 69,
             "triangles": 776089,
-            "longFrames": 119,
-            "frameTimeP95Ms": 116.7
+            "longFrames": 126,
+            "frameTimeP95Ms": 150
           },
           "practice-complication": {
             "drawCalls": 63,
             "triangles": 769404,
             "longFrames": 9,
-            "frameTimeP95Ms": 100
+            "frameTimeP95Ms": 100.1
           }
         },
-        "longFrames": 128,
-        "maxFrameMs": 833,
+        "longFrames": 135,
+        "maxFrameMs": 867,
+        "heapMB": {
+          "start": 17.5,
+          "end": 20.2,
+          "growthPct": 15.4
+        }
+      },
+      {
+        "runMs": 47225,
+        "programs": {
+          "ready": 64,
+          "after": 64
+        },
+        "phases": {
+          "practice": {
+            "drawCalls": 69,
+            "triangles": 774490,
+            "longFrames": 119,
+            "frameTimeP95Ms": 116.7
+          },
+          "practice-complication": {
+            "drawCalls": 64,
+            "triangles": 769405,
+            "longFrames": 10,
+            "frameTimeP95Ms": 116.6
+          }
+        },
+        "longFrames": 129,
+        "maxFrameMs": 800,
         "heapMB": {
           "start": 17.5,
           "end": 20.1,
-          "growthPct": 14.9
+          "growthPct": 15
         }
       }
     ],
     "heapMethod": "Each practice run starts on a freshly reloaded page (by choice: in-place restart exists since T860): heap (after CDP HeapProfiler.collectGarbage) is read at the same points of each reloaded run — practice ready (start) and after the debrief closed (end). Gate: acrossRunGrowthPct = run-3 end vs run-1 end. perRunGrowthPct (end vs start; includes the lazy debrief chunk) is informational.",
     "perRunGrowthPct": [
-      15.9,
-      15.2,
-      14.9
+      16.3,
+      15.4,
+      15
     ],
-    "acrossRunGrowthPct": 0
+    "acrossRunGrowthPct": -0.5
   },
   "pass": {
     "programs": true,

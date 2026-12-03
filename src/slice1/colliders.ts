@@ -1,6 +1,6 @@
 // Slice 1 (T1101): lobe surface nodes vs the static watertight colliders (bo_lobe_RUL, bo_lobe_RLL, bo_mediastinum).
 // Signed distance via three-mesh-bvh closestPointToPoint (BVHs built once at load); sign = side of the closest
-// triangle's interpolated angle-weighted pseudo-normal. Cadence: once per frame, before the world steps, and only for nodes that may have changed
+// triangle's interpolated angle-weighted pseudo-normal. Cadence: before the world steps and at every substep (T1133b), and only for nodes that may have changed
 // contact: each (node, collider) pair caches its last query point and a movement budget. Far nodes are re-queried only
 // after moving (distance − activation) (1-Lipschitz bound: they cannot reach the skin before that); near nodes keep a
 // cached contact plane (n·x ≥ n·c + skin) that the world projects every substep, refreshed after `refresh` metres.
@@ -125,30 +125,56 @@ export class LobeColliders {
         if (s < cfg.skin) this.skin[k] = s;
         this.budget[k] = -1;
       }
-    this.update(world);
+    this.update(world, true);
+    // T1133b: fast nodes are also refreshed at every substep, on the substep's start (last solved) positions. Once
+    // per frame let a pulled node travel up to nodeMaxSpeed / 60 ≈ 4 mm between queries: past its 1 mm refresh
+    // along a stale plane on the curved neighbour, or from beyond the 3 mm activation into the collider with no
+    // plane at all (torture sink). The budget test keeps it cheap: a pair is re-queried only past its budget.
+    world.blocks.push({
+      beginSubstep: () => this.update(world, false, world.prev, cfg.substepRefreshSpeed, cfg.substepQuery),
+      solve: () => undefined,
+    });
   }
 
-  /** Per frame, before world.step(): refresh contact planes and write them into world.plane / planeN. */
-  update(w: XpbdWorld): void {
+  /** Before world.step() and at every substep: re-query pairs whose node left its budget and rewrite that node's
+   *  world.plane / planeN slots (only then: the slots persist between calls; `all` rewrites every node). */
+  update(
+    w: XpbdWorld,
+    all = false,
+    pos: Float64Array = w.pos,
+    minSpeed = 0,
+    reach = this.cfg.maxQuery,
+  ): void {
     const C = this.colliders.length;
     const K = w.cap.planesPerParticle;
-    const pos = w.pos;
+    const vel = w.vel;
+    const v2 = minSpeed * minSpeed;
+    const sh = w.planeShift;
     let queries = 0;
     for (let i = 0; i < this.nodes.length; i++) {
       const p = this.nodes[i] ?? 0;
       const o = p * 3;
+      if (v2 > 0 && (vel[o] ?? 0) ** 2 + (vel[o + 1] ?? 0) ** 2 + (vel[o + 2] ?? 0) ** 2 < v2) continue;
+      const x = (pos[o] ?? 0) - (sh[o] ?? 0);
+      const y = (pos[o + 1] ?? 0) - (sh[o + 1] ?? 0);
+      const z = (pos[o + 2] ?? 0) - (sh[o + 2] ?? 0);
+      let changed = all;
+      for (let c = 0; c < C; c++) {
+        const k = i * C + c;
+        const dx = x - (this.qPos[k * 3] ?? 0);
+        const dy = y - (this.qPos[k * 3 + 1] ?? 0);
+        const dz = z - (this.qPos[k * 3 + 2] ?? 0);
+        const b = this.budget[k] ?? -1;
+        if (b < 0 || dx * dx + dy * dy + dz * dz > b * b) {
+          this.query(w, i, c, pos, reach);
+          queries++;
+          changed = true;
+        }
+      }
+      if (!changed) continue;
       let m = 0;
       for (let c = 0; c < C; c++) {
         const k = i * C + c;
-        const sh = w.planeShift;
-        const dx = (pos[o] ?? 0) - (sh[o] ?? 0) - (this.qPos[k * 3] ?? 0);
-        const dy = (pos[o + 1] ?? 0) - (sh[o + 1] ?? 0) - (this.qPos[k * 3 + 1] ?? 0);
-        const dz = (pos[o + 2] ?? 0) - (sh[o + 2] ?? 0) - (this.qPos[k * 3 + 2] ?? 0);
-        const b = this.budget[k] ?? -1;
-        if (b < 0 || dx * dx + dy * dy + dz * dz > b * b) {
-          this.query(w, i, c);
-          queries++;
-        }
         if (!this.active[k]) continue;
         const q = (p * K + m) * 4;
         for (let j = 0; j < 4; j++) w.plane[q + j] = this.planes[k * 4 + j] ?? 0;
@@ -160,22 +186,28 @@ export class LobeColliders {
   }
 
   /** Query pair (node i, collider c) at the node's current position; returns the signed distance (m). */
-  private query(w: XpbdWorld, i: number, c: number): number {
+  private query(
+    w: XpbdWorld,
+    i: number,
+    c: number,
+    pos: Float64Array = w.pos,
+    reach = this.cfg.maxQuery,
+  ): number {
     const cfg = this.cfg;
     const k = i * this.colliders.length + c;
     const o = (this.nodes[i] ?? 0) * 3;
     P.set(
-      (w.pos[o] ?? 0) - (w.planeShift[o] ?? 0),
-      (w.pos[o + 1] ?? 0) - (w.planeShift[o + 1] ?? 0),
-      (w.pos[o + 2] ?? 0) - (w.planeShift[o + 2] ?? 0),
+      (pos[o] ?? 0) - (w.planeShift[o] ?? 0),
+      (pos[o + 1] ?? 0) - (w.planeShift[o + 1] ?? 0),
+      (pos[o + 2] ?? 0) - (w.planeShift[o + 2] ?? 0),
     );
     this.qPos[k * 3] = P.x;
     this.qPos[k * 3 + 1] = P.y;
     this.qPos[k * 3 + 2] = P.z;
-    const s = this.probe(c);
+    const s = this.probe(c, reach);
     if (s >= cfg.activation) {
       this.active[k] = 0;
-      this.budget[k] = (s === Infinity ? cfg.maxQuery : s) - cfg.activation;
+      this.budget[k] = (s === Infinity ? reach : s) - cfg.activation;
       return s;
     }
     this.active[k] = 1;
@@ -189,9 +221,9 @@ export class LobeColliders {
   }
 
   /** Signed distance (m) of P to collider c (Infinity beyond maxQuery); writes the contact normal + offset to PL. */
-  private probe(c: number): number {
+  private probe(c: number, reach = this.cfg.maxQuery): number {
     const col = this.colliders[c] as Collider;
-    const hit = col.bvh.closestPointToPoint(P, HIT, 0, this.cfg.maxQuery);
+    const hit = col.bvh.closestPointToPoint(P, HIT, 0, reach);
     if (!hit) return Infinity;
     // Sign: pseudo-normal interpolated at the closest point (barycentric in the closest triangle; the BVH's
     // faceIndex refers to its own, reordered, geometry index).

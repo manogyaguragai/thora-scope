@@ -33,6 +33,11 @@ them from scratch.
 | 2026-12-03 09:34 → 10:31Z | Slice 1 round 3, after T1124 (rods v2, green) | 0.9 | 1.8 | 16.9 M | 0.18 M (in+out) |
 | 2026-12-03 09:34 → 10:45Z | Slice 1 round 3, after T1125 (reflection 0.30 reached; torture red) | 1.2 | 2.2 | 19.7 M | 0.22 M (in+out) |
 | 2026-12-03 09:34 → 11:18Z | Slice 1 round 3 (T1121–T1127): reflection 0.30 reached; settle + torture red; QA cut at 75 % of the 30 M cap | 1.6 | 2.8 | 22.4 M | 0.24 M (in+out) |
+| 2026-12-03 11:29 → 11:32Z | Slice 1 round 4, after T1131 (review + fix pass) | 0.1 | 0.1 | 1.6 M | 0.01 M (in+out) |
+| 2026-12-03 11:29 → 11:46Z | Slice 1 round 4, after T1132 + T1133 (settle 3.69 mm red; torture 2 bounds red) | 0.3 | 0.5 | 4.6 M | 0.05 M (in+out) |
+| 2026-12-03 11:29 → 12:05Z | Slice 1 round 4, after T1135 (drive by mouse; ~10 M on its own) — T1133b still running | 0.6 | 1.3 | 17.6 M | 0.15 M (in+out) |
+| 2026-12-03 11:29 → 12:28Z | Slice 1 round 4, after T1133b (torture green) — 73 % of 30 M: new work stopped, T1134/T1136 not started; QA next | 1.0 | 1.9 | 21.8 M | 0.19 M (in+out) |
+| 2026-12-03 11:29 → 13:02Z | Slice 1 round 4 (T1131–T1137): drive by mouse + torture green; settle red; T1134/T1136 not started; QA PASS-with-defects | 1.4 | 2.4 | 23.5 M | 0.20 M (in+out) |
 
 Note on the first row: no transcripts survive from before 2026-11-19. The ≥ 17.6 h is the logged activity in
 `docs/PROGRESS.md` timestamps (2026-11-05 to 11-07, gaps capped at 30 min); work on days without timestamps is not

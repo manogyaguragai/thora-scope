@@ -68,6 +68,17 @@ export const STRAIN_TEXT: Readonly<Record<StrainKind, string>> = {
   noFreeWindow: 'No clear space behind the vein yet: the stapler jaw cannot pass round it.',
 };
 
+/** T1135 slice 1 (`?slice=s1`): the same warnings for its simulated middle lobe. The limit there is the lobe's own
+ *  reflection cap (no dissection model), so the line names the limit, not a layer to divide. */
+export const S1_STRAIN_TEXT: Readonly<Record<StrainKind, string>> = {
+  ...STRAIN_TEXT,
+  overPull: 'Reflection limit reached: the lobe will not turn further away from the hilum.',
+};
+
+/** T1135 slice 1 read-out while the grasper holds the middle lobe (fraction of a full 90° reflection). */
+export const s1ReflectionLine = (fraction: string, limit: string): string =>
+  `Middle lobe reflection ${fraction} (limit ${limit})`;
+
 /** Guided hint after a refusal: what to do next. */
 export const STRAIN_HINT: Readonly<Record<StrainKind, string>> = {
   overPull: 'Ease the pull, then open more of the fascia with the peanut (4).',

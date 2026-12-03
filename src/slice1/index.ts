@@ -5,6 +5,8 @@ import { Group, Matrix4, Quaternion, Vector3 } from 'three';
 import type { Mesh, Object3D, Scene } from 'three';
 import { registerWarmupObject } from '../scene/loadingStages';
 import { mountStrainWarning } from '../ui/strainWarning';
+import type { StrainKind } from '../ui/strainWarning';
+import { S1_STRAIN_TEXT, s1ReflectionLine } from '../content/practiceText';
 import { applyMaterials } from '../scene/materials';
 import { getMode, setMode } from '../sim/modes';
 import type { Pose } from '../scene/cameras';
@@ -20,6 +22,8 @@ import { installFollowRUL } from './followRUL';
 import type { FollowRUL } from './followRUL';
 import type { Slice1Soft, SoftStats } from './soft';
 import type { XpbdWorld } from './xpbd';
+import { installDriveGrasp, shieldFromAppGrasp } from './driveGrasp';
+import type { DriveGrasp } from './driveGrasp';
 
 export type Slice1Stats = SoftStats & { pulse: { vent: number; venous: number; breath: number } };
 
@@ -44,6 +48,8 @@ export interface Slice1Handle {
   stats: () => Slice1Stats;
   /** T1104 pulsation runtime (driver, sim feed). */
   pulse: Slice1Pulse;
+  /** T1135 the app's grasper → the slice grasp (source: 0 none, 1 hand grip, 2 held in a port). */
+  drive: DriveGrasp;
   /** T1123 bo_lobe_RUL fused-zone follower (null if the mesh is missing). */
   followRUL: FollowRUL | null;
   /** T1102 dev/test hook (stands in for the grasp until T1105): pull lobe node (+ nodes within radius m) to rest + d
@@ -68,7 +74,6 @@ export interface Slice1Handle {
 
 type Point = { x: number; y: number; z: number } | readonly [number, number, number];
 const px = (p: Point, i: 0 | 1 | 2): number => ('x' in p ? [p.x, p.y, p.z][i] : p[i]) ?? 0;
-const tipNow = new Vector3();
 const jawV = new Vector3();
 const shaftV = new Vector3();
 const AXIS_Z = new Vector3(0, 0, 1);
@@ -157,7 +162,28 @@ export function installSlice1(scene: Scene, model: Object3D, data: Slice1Data): 
     fov: cam.fov_deg,
   };
   // T1102: own over-pull warning (wireM4's instance is module-private and hides 'overPull' on its own retract state).
-  const soft = installSoft(data.sim, data.meshes, mountStrainWarning(document.body)); // BVHs, tets, rods, skins: once
+  // T1135: slice text (no dissection here) and, while the app's grasper holds the lobe, the reflection read-out.
+  const warn = mountStrainWarning(document.body, document, S1_STRAIN_TEXT);
+  const limitTxt = slice1Config.sim.grasp.reflectionLimit.toFixed(2);
+  const readout = { cents: -1, line: '' };
+  let drive: DriveGrasp | null = null;
+  const warning = {
+    show: (k: StrainKind) => warn.show(k),
+    hide: () => {
+      const g = soft.grasp;
+      if (!drive?.source || !g.held) return warn.hide();
+      const c = Math.round(g.fraction * 100);
+      if (c !== readout.cents) {
+        readout.cents = c;
+        readout.line = s1ReflectionLine((c / 100).toFixed(2), limitTxt); // string only when the value changes
+      }
+      warn.note(readout.line);
+    },
+  };
+  const soft = installSoft(data.sim, data.meshes, warning); // BVHs, tets, rods, skins: once
+  const lobeMesh = data.meshes.get('bo_lobe_RML');
+  if (!lobeMesh) throw new Error('[slice1] bo_lobe_RML missing');
+  shieldFromAppGrasp(lobeMesh, proxies); // T1135: the app's shader grasp offset leaves the simulated lobe alone
   // T1104: weights for the sim targets from the rest-pose render meshes (before the first skin update).
   const pulse = createPulse(soft, (n) => {
     const m = data.meshes.get(n);
@@ -169,16 +195,11 @@ export function installSlice1(scene: Scene, model: Object3D, data: Slice1Data): 
   const follow = rul ? installFollowRUL(rul, soft.lobe.ties, soft.lobe.first, soft.lobe.rest) : null;
   const state = window.__sim.state; // the app clock (heartPhase / breathPhase, advanced by tickSim before this tick)
   const g = soft.grasp;
-  // [0] scripted (1) · [1] app grasper holding last frame · [2] its close took (nodes held > 0)
-  const gs = new Uint8Array(3);
+  // [0] scripted (1)
+  const gs = new Uint8Array(1);
   const show: { port: string | null } = { port: null };
-  const feedAppGrasper = (): void => {
-    const held = window.__sim.m4?.walk.heldTip(null, tipNow) ?? false;
-    if (held && !gs[1]) gs[2] = g.close(tipNow.x, tipNow.y, tipNow.z) > 0 ? 1 : 0;
-    else if (held && gs[2]) g.moveTo(tipNow.x, tipNow.y, tipNow.z);
-    else if (!held && gs[1] && gs[2]) g.open();
-    gs[1] = held ? 1 : 0;
-  };
+  drive = installDriveGrasp(g, lobeMesh);
+  const dv = drive;
   const placeInstrument = (): void => {
     const inst = window.__sim.m4?.inst;
     const port = show.port ? window.__sim.m3?.scope.ports.find((p) => p.id === show.port) : undefined;
@@ -192,11 +213,12 @@ export function installSlice1(scene: Scene, model: Object3D, data: Slice1Data): 
     inst.setJaw(g.held ? 0 : 1);
   };
   const tick = (now: number): void => {
-    if (!gs[0]) feedAppGrasper();
+    if (!gs[0]) dv.feed();
     pulse.tick(state);
     soft.tick(now);
     follow?.update(soft.world.pos);
     if (show.port) placeInstrument();
+    else if (!gs[0]) dv.place();
   };
   return {
     meshes: data.meshes,
@@ -214,22 +236,24 @@ export function installSlice1(scene: Scene, model: Object3D, data: Slice1Data): 
       return { ...soft.stats(), pulse: { vent: w[0] ?? 0, venous: w[1] ?? 0, breath: w[2] ?? 0 } };
     },
     pulse,
+    drive: dv,
     followRUL: follow?.follow ?? null,
     debugPull: soft.debugPull,
     grasp: {
       close: (p) => {
         gs[0] = 1;
+        dv.reset();
         return g.close(px(p, 0), px(p, 1), px(p, 2));
       },
       moveTo: (p) => g.moveTo(px(p, 0), px(p, 1), px(p, 2)),
       pull: (deg) => {
         gs[0] = 1;
+        dv.reset();
         return g.pull(deg);
       },
       open: () => {
         g.open();
         gs[0] = 0;
-        gs[1] = 0;
       },
       showInstrument: (portId) => {
         show.port = portId;

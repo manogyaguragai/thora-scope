@@ -143,6 +143,18 @@ export const slice1Config = {
     measuredPortDiffMm: 4.0,
   },
 
+  /** T1135 the app's grasper drives the slice grasp (driveGrasp.ts). */
+  drive: {
+    /** The app's middle-lobe target id (anatomy manifest) that bo_lobe_RML answers to when clicked. */
+    appTarget: 'lung_middle_lobe_right',
+    /** Drag → jaw target in the view plane through the grasp point: screen px × this × (m per px at that depth).
+     *  1 = the grasp point follows the cursor on screen; 3: the scope sits ~3 cm from the lobe, so a ~250 px drag
+     *  reaches the 0.30 limit (r ≈ 4 cm from the hilum pivot) instead of a whole screen height. */
+    dragGain: 3,
+    /** Cap on the jaw target's travel from the grasp point (m); the grasp's own limits stop the tissue first. */
+    maxOffsetM: 0.08,
+  },
+
   /**
    * T1101 XPBD world (src/slice1/xpbd.ts), middle-lobe soft body (tets.ts), colliders (colliders.ts), render skin
    * (skinLobe.ts). SI units. Values from sim_s1.json `materials_start_values` are marked "lit."; the rest are
@@ -168,8 +180,23 @@ export const slice1Config = {
     /** Velocity damping (1/s): v *= max(0, 1 − damping·h) per substep. Tuning value. */
     damping: 8,
     /** T1110: passes of the one-sided inversion guards per iteration (Gauss–Seidel: a later guard can undo an
-     *  earlier one on a tet pressed flat between contact planes). */
-    guardPasses: 2,
+     *  earlier one on a tet pressed flat between contact planes). T1133b: 3 (was 2): with 2, tets inside the grasp
+     *  bite stayed inverted for 1–2 frames on the fast torture pulls; the extra pass only visits active guards. */
+    guardPasses: 3,
+    /** T1133b: then this many passes over the guards whose tet is still inverted (vol ≤ 0). The torture's last
+     *  inversion is a tet with all four nodes held in the 21-node bite and none in contact (6·vol −9.4e-10 m³ at
+     *  frame 2115): the jaw targets out-pull 3 guard passes. A 4th full pass fixes it but moves the rod coupling. */
+    guardRescuePasses: 1,
+    /** T1133b: a rescue pass lifts the tet to this fraction of its guard floor only (just un-inverted): the full
+     *  floor moved the rod coupling past 1 mm on the one-node 30 mm pull (1.17 mm). Tuning value. */
+    guardRescueFrac: 0.1,
+    /** T1133b: inversion guards run after the contact planes and used to re-inflate a tet squeezed flat against
+     *  the upper / lower lobe by pushing its surface nodes 1–1.7 mm into it (torture sink). A node within this
+     *  distance (m) of one of its contact planes now only moves along or away from it in a guard. Tuning value. */
+    guardContactMargin: 0.0002,
+    /** T1133b: … unless that leaves less than this fraction of the guard's step (Σ w|∇C|²): a tet pinned on the
+     *  plane by all four nodes (grasp bite) then takes the full step, as before. Tuning value. */
+    guardContactKeep: 0.2,
     /** Speed cap (m/s) after each substep: stability guard. */
     maxSpeed: 1,
     /** Spare particle-target slots (grasp attachments, T1105). */
@@ -194,8 +221,22 @@ export const slice1Config = {
       compliance: 1e-6,
       /** Held nodes' offsets from the jaw point shrink by this fraction (beat 2: jaws indent, edge folds over). */
       squeeze: 0.45,
-      /** T1110 (owner start 0.15 m/s; T1105 0.06): jaw-target speed cap fed to the solver. */
-      graspMaxSpeed: 0.15,
+      /** T1110 (owner start 0.15 m/s; T1105 0.06): jaw-target speed cap fed to the solver. T1133 (ROUND_4 §3): 0.08
+       *  (round 1 found 0.06 stable, 0.15 not). The jaw advances at most this × h per solver substep. */
+      graspMaxSpeed: 0.08,
+      /** T1133: every lobe node's speed is clamped to this (m/s) after each substep (fast pulls / release snap). */
+      nodeMaxSpeed: 0.25,
+      /** T1133: on open the held targets ease from held to free over this (s): compliance goes geometrically from
+       *  `compliance` to graspReleaseFreeCompliance and the force cap linearly to 0, then the slots are released. */
+      graspReleaseEaseS: 0.35,
+      /** T1133: target compliance (m/N) at the end of the release ease (10 N/m per node: effectively free). */
+      graspReleaseFreeCompliance: 0.1,
+      /** T1133: lobe velocity damping × this for releaseDampS after release (the lobe settles back, no snap). */
+      releaseDampMul: 4,
+      releaseDampS: 0.6,
+      /** T1133: extra contact-plane passes per substep during releaseDampS after release (1 = the collision pass
+       *  runs twice per substep while the lobe returns into its neighbours). */
+      releasePlanePasses: 1,
       /** T1110 (owner start 3 N): the held targets share this force cap (compliant grasp: when the jaw moves faster
        *  than the tissue follows, the tissue lags; it is never teleported). */
       graspMaxForceN: 3,
@@ -338,6 +379,13 @@ export const slice1Config = {
       activation: 0.003,
       /** An active plane is re-queried once its node moved this far (m) from the query point. */
       refresh: 0.001,
+      /** T1133b: nodes faster than this (m/s) are also re-checked at every substep (fast pulls: once per 60 Hz frame a
+       *  node may travel ~4 mm, past its refresh / activation). Slower nodes stay per frame (0.06 also raised the idle
+       *  settle sink 0.018 → 0.037 mm). Tuning value. */
+      substepRefreshSpeed: 0.1,
+      /** T1133b: BVH cut-off (m) for those substep re-queries (> activation): a shorter reach prunes the BVH walk;
+       *  a miss re-arms the pair after (cut-off − activation). */
+      substepQuery: 0.005,
       /** BVH query cut-off (m): farther nodes are only re-queried after moving (cut-off − activation). */
       maxQuery: 0.012,
       /** Coulomb friction on the lobe surface nodes' contacts with the upper / lower lobe and mediastinum

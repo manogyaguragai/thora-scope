@@ -151,6 +151,8 @@ describe('slice1 grasp and retract (T1105)', () => {
     for (let f = 0; f < 30; f++) c.advance(DT);
     c.grasp.open();
     expect(c.grasp.held).toBe(0);
+    // T1133: the held targets ease out over graspReleaseEaseS before the slots are returned
+    for (let f = 0; f < Math.ceil(G.graspReleaseEaseS / DT) + 1; f++) c.advance(DT);
     expect(on(c.grasp.firstSlot, c.grasp.firstSlot + G.maxNodes)).toBe(0);
     expect(on(0, c.lobe.targetsEnd)).toBe(c.lobe.hilumSlots.length); // T1122: hilum springs stay on (no support springs)
     console.info(`[T1105] grasp holds ${k} nodes (jaw radius ${sim.retraction.jaw_radius_m * 1000} mm)`);
