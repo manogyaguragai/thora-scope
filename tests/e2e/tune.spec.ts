@@ -77,7 +77,7 @@ test('?tune: panel edits a solver + a stapling value, exports them as JSON, 0 ne
 test('without ?tune the tune chunk is never fetched and no panel mounts', async ({ page }) => {
   const errors: string[] = [];
   const chunks: string[] = [];
-  await ready(page, '/', errors, chunks);
+  await ready(page, '/?op=lobectomy', errors, chunks);
   await page.waitForTimeout(500);
   expect(chunks).toEqual([]);
   await expect(page.locator('[data-testid="tune-panel"]')).toHaveCount(0);

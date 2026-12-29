@@ -1,7 +1,8 @@
-# ThoraScope: VATS right middle lobectomy simulator
+# ThoraScope: VATS lobectomy and bullectomy simulator
 
-ThoraScope is a browser simulator of a video-assisted thoracoscopic (VATS) right middle lobectomy through the
-anterior approach. It is meant for medical students and junior surgical trainees who want to see the operation
+ThoraScope is a browser simulator of two video-assisted thoracoscopic (VATS) operations: a right middle lobectomy
+through the anterior approach, and a right bullectomy for spontaneous pneumothorax. The start page offers both, and
+only the one you pick is downloaded. It is meant for medical students and junior surgical trainees who want to see the operation
 step by step on a 3D model before they meet it in theatre. Everything runs in the browser: there is no backend,
 no analytics and no network traffic once the page has loaded.
 
@@ -9,6 +10,8 @@ The teaching text (captions, learning points, tips, quiz and debrief) is our own
 textbook and a recorded operation. It has not been reviewed by a clinician and is not clinical guidance.
 
 ## What you can do
+
+### Right middle lobectomy
 
 - **Guided walkthrough.** A narrated, film-like run through the operation on the live model. Each step plays its
   camera moves, instrument insertions and tissue changes on its own; you move between steps with Next and Prev,
@@ -20,7 +23,7 @@ textbook and a recorded operation. It has not been reviewed by a clinician and i
 - **Physiology lab.** One-lung ventilation, the bronchus clamp test and the heartbeat and breathing controls.
 - **Quiz.** Short questions on the anatomy and the order of the steps.
 
-### The nine steps
+### The nine steps of the lobectomy
 
 1. Inspect the chest: the three lobes, both fissures and the phrenic nerve.
 2. Expose the hilum: a grasper takes the middle lobe and reflects the lung; the mediastinal pleura is opened.
@@ -35,6 +38,15 @@ textbook and a recorded operation. It has not been reviewed by a clinician and i
 
 The ports are named by where they sit on this patient: the inferior camera port, the anterior access incision
 (5th intercostal space) and the posterior port.
+
+### Right bullectomy
+
+One hands-on scene, by mouse, keyboard or touch: grasp the apex below the bullae, lift it, pass the stapler and fire
+twice, then lift the wedge clear. A bar shows the pull on the lung, and a result card gives the time, the number of
+firings, the highest pull and the distance from the planned staple line. Theatre, ports, retrieval bag, leak test and
+drain are not part of it yet.
+
+Direct links: `/?op=lobectomy` and `/?op=bullectomy`.
 
 ## Running it
 
@@ -62,7 +74,8 @@ not meaningful; see "Measuring frame rate" below.
 
 ## Controls
 
-Press `?` in the app for the complete, current list. All bindings live in `src/core/keybindings.ts`.
+These are the lobectomy's controls; the bullectomy lists its own beside the picture. Press `?` in the app for the
+complete, current list. All bindings live in `src/core/keybindings.ts`.
 
 | Input                                | Action                                                                     |
 | ------------------------------------ | -------------------------------------------------------------------------- |
@@ -85,6 +98,8 @@ src/sim       app state, steps, physiology, scope rig, ports, actions, practice 
 src/app       glue modules and the walkthrough engine (src/app/walkthrough: engine, shots, framing, one file per step)
 src/ui        loading screen, panels, side dock, hover labels, help
 src/content   step text, labels, quiz, practice action table, anatomy manifest
+src/boot.ts   loads the operation picked on the start page
+src/bullectomy  the bullectomy: its own scene, shaders, simulation and screen (values in config.ts)
 scripts/      asset inspection, optimisation and verification, performance probe, paraphrase check
 tests/        unit and browser tests
 docs/         specifications and records (see below)
@@ -108,6 +123,8 @@ inputs and the build.
 
 ## Known limitations
 
+- Bullectomy: the lung blends stored shapes, with the dimple, jaw squeeze and chest limit added on top. It is not a
+  full tissue simulation, and the grasper entry is not a surgical port plan.
 - On this model the fully collapsed upper lobe and the oblique fissure cannot be seen from any port. The walkthrough
   shows them in the outside view instead.
 - Lymph node 11R lies under the lower lobe and only comes into view as it is removed.

@@ -19,23 +19,45 @@ const LAZY_CHUNKS = [
   'debrief',
   'wireM7',
   'tunePanel',
+  'tierBenchmark',
 ]; // dynamic import()
 
 if (!existsSync(html) && !strict)
   console.warn('bundle-size: dist missing, skipping (run npm run build first)');
 
-test.skipIf(!existsSync(html) && !strict)('initial JS (entry + modulepreload) gzip within budget', () => {
-  expect(existsSync(html), 'dist/index.html missing: run npm run build first').toBe(true);
+/** Static import closure of a built chunk (dynamic imports excluded). */
+function closure(file: string, seen = new Set<string>()): Set<string> {
+  if (seen.has(file)) return seen;
+  seen.add(file);
+  const src = readFileSync(`${DIST}/assets/${file}`, 'utf8');
+  for (const m of src.matchAll(/(?:from|import)\s*["']\.\/([^"']+\.js)["']/g)) closure(m[1] as string, seen);
+  return seen;
+}
+const chunkOf = (name: string): string => {
+  const f = readdirSync(`${DIST}/assets`).find((n) => n.startsWith(`${name}-`) && n.endsWith('.js'));
+  if (!f) throw new Error(`${name} chunk missing`);
+  return f;
+};
+
+// The page starts with src/boot.ts, which then loads one operation: budget = boot + that operation's static imports.
+test.skipIf(!existsSync(html) && !strict).each(['main', 'bullectomy'])(
+  'initial JS of %s gzip within budget',
+  (operation) => {
+    expect(existsSync(html), 'dist/index.html missing: run npm run build first').toBe(true);
+    const src = readFileSync(html, 'utf8');
+    const entry = src.match(/<script[^>]+type="module"[^>]+src="\/assets\/([^"]+)"/)?.[1] ?? '';
+    const files = [...closure(chunkOf(operation), closure(entry))];
+    const kb = files.reduce((sum, f) => sum + gzipSync(readFileSync(`${DIST}/assets/${f}`)).length, 0) / 1024;
+    console.log(
+      `${operation} JS gzip: ${kb.toFixed(1)} KB / ${INITIAL_JS_BUDGET_KB} KB (${files.join(', ')})`,
+    );
+    expect(kb).toBeLessThanOrEqual(INITIAL_JS_BUDGET_KB);
+  },
+);
+
+test.skipIf(!existsSync(html) && !strict)('the chooser downloads no operation code', () => {
   const src = readFileSync(html, 'utf8');
-  const entries = [
-    ...src.matchAll(/<script[^>]+type="module"[^>]+src="([^"]+)"/g),
-    ...src.matchAll(/<link[^>]+rel="modulepreload"[^>]+href="([^"]+)"/g),
-  ].map((m) => m[1] ?? '');
-  expect(entries.length).toBeGreaterThan(0);
-  const bytes = entries.reduce((sum, p) => sum + gzipSync(readFileSync(`${DIST}${p}`)).length, 0);
-  const kb = bytes / 1024;
-  console.log(`initial JS gzip: ${kb.toFixed(1)} KB / ${INITIAL_JS_BUDGET_KB} KB (${entries.join(', ')})`);
-  expect(kb).toBeLessThanOrEqual(INITIAL_JS_BUDGET_KB);
+  for (const name of ['main', 'bullectomy']) expect(src).not.toContain(chunkOf(name));
 });
 
 test.skipIf(!existsSync(html) && !strict)('panel chunks are lazy (emitted, not in the initial JS)', () => {

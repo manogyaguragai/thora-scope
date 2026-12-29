@@ -1,18 +1,18 @@
 {
-  "date": "2026-12-03T13:02:35.402Z",
+  "date": "2026-12-29T11:14:40.263Z",
   "headless": true,
   "gl": "real GPU (ANGLE/OpenGL)",
   "note": "Headless Chromium on the real GPU, driven by a test script (page.evaluate round-trips, GC calls): fps, frame times and long frames are NOT representative of a user session.",
   "script": "orbit + window.__sim.probeScript (guided steps 1–9, rig, outside, OLV, clamp, X-ray, M4) + 3 practice runs (PA01→PA33 + 1 complication)",
   "preset": "medium",
-  "benchmark": "[quality] benchmark 746 ms · high 8.4 ms/frame → high",
+  "benchmark": "[quality] benchmark 756 ms · high 7.5 ms/frame → high",
   "viewport": {
     "width": 1280,
     "height": 720
   },
-  "fcpMs": 88,
-  "readyMs": 4576,
-  "transferMB": 25.53,
+  "fcpMs": 56,
+  "readyMs": 4633,
+  "transferMB": 25.58,
   "programs": {
     "before": 64,
     "after": 64
@@ -21,8 +21,8 @@
   "textureMB": 86.4,
   "phases": {
     "ready": {
-      "drawCalls": 102,
-      "triangles": 1544835,
+      "drawCalls": 101,
+      "triangles": 1544834,
       "longFrames": 1,
       "frameTimeP95Ms": 16.7
     },
@@ -47,25 +47,25 @@
     "scope-step3": {
       "drawCalls": 53,
       "triangles": 745158,
-      "longFrames": 1,
-      "frameTimeP95Ms": 16.8
+      "longFrames": 0,
+      "frameTimeP95Ms": 16.7
     },
     "scope-step4": {
       "drawCalls": 55,
       "triangles": 652030,
       "longFrames": 1,
-      "frameTimeP95Ms": 16.7
+      "frameTimeP95Ms": 16.8
     },
     "scope-step5": {
       "drawCalls": 55,
       "triangles": 671230,
-      "longFrames": 1,
-      "frameTimeP95Ms": 16.8
+      "longFrames": 0,
+      "frameTimeP95Ms": 16.7
     },
     "scope-step6": {
       "drawCalls": 55,
       "triangles": 643070,
-      "longFrames": 0,
+      "longFrames": 1,
       "frameTimeP95Ms": 16.7
     },
     "scope-step7": {
@@ -78,35 +78,35 @@
       "drawCalls": 64,
       "triangles": 729610,
       "longFrames": 0,
-      "frameTimeP95Ms": 16.8
+      "frameTimeP95Ms": 16.7
     },
     "scope-step9": {
       "drawCalls": 34,
       "triangles": 554997,
       "longFrames": 0,
-      "frameTimeP95Ms": 16.8
+      "frameTimeP95Ms": 16.7
     },
     "scope-rig": {
       "drawCalls": 34,
       "triangles": 554997,
-      "longFrames": 1,
+      "longFrames": 0,
       "frameTimeP95Ms": 16.7
     },
     "outside": {
-      "drawCalls": 96,
-      "triangles": 1169920,
+      "drawCalls": 102,
+      "triangles": 1564828,
       "longFrames": 0,
-      "frameTimeP95Ms": 16.8
+      "frameTimeP95Ms": 16.7
     },
     "olv": {
-      "drawCalls": 97,
-      "triangles": 1169921,
+      "drawCalls": 103,
+      "triangles": 1564829,
       "longFrames": 0,
-      "frameTimeP95Ms": 16.8
+      "frameTimeP95Ms": 16.7
     },
     "clamp": {
-      "drawCalls": 97,
-      "triangles": 1169921,
+      "drawCalls": 103,
+      "triangles": 1564829,
       "longFrames": 0,
       "frameTimeP95Ms": 16.7
     },
@@ -114,7 +114,7 @@
       "drawCalls": 103,
       "triangles": 1564829,
       "longFrames": 0,
-      "frameTimeP95Ms": 16.8
+      "frameTimeP95Ms": 16.7
     },
     "opacity-cutaway": {
       "drawCalls": 103,
@@ -126,30 +126,30 @@
       "drawCalls": 114,
       "triangles": 1532022,
       "longFrames": 0,
-      "frameTimeP95Ms": 16.8
+      "frameTimeP95Ms": 16.7
     },
     "m4-tools": {
-      "drawCalls": 113,
-      "triangles": 1532021,
+      "drawCalls": 54,
+      "triangles": 764769,
       "longFrames": 1,
       "frameTimeP95Ms": 16.7
     },
     "m4-cautery": {
-      "drawCalls": 53,
-      "triangles": 762817,
-      "longFrames": 1,
-      "frameTimeP95Ms": 33.4
-    },
-    "m4-staple": {
-      "drawCalls": 51,
-      "triangles": 760769,
+      "drawCalls": 106,
+      "triangles": 1526144,
       "longFrames": 1,
       "frameTimeP95Ms": 16.7
     },
+    "m4-staple": {
+      "drawCalls": 54,
+      "triangles": 761457,
+      "longFrames": 1,
+      "frameTimeP95Ms": 16.8
+    },
     "m4-outside-hands": {
-      "drawCalls": 93,
-      "triangles": 1056287,
-      "longFrames": 0,
+      "drawCalls": 98,
+      "triangles": 1057135,
+      "longFrames": 1,
       "frameTimeP95Ms": 16.8
     }
   },
@@ -158,18 +158,18 @@
     "drawCalls": 114,
     "triangles": 1532022
   },
-  "longFrames": 8,
-  "maxFrameMs": 200,
+  "longFrames": 7,
+  "maxFrameMs": 233,
   "heapMB": {
     "before": 17.6,
     "after": 19.6
   },
-  "fpsHeadless": 36,
-  "frameTimeP95Ms": 16.8,
+  "fpsHeadless": 32.1,
+  "frameTimeP95Ms": 16.7,
   "practice": {
     "runs": [
       {
-        "runMs": 47978,
+        "runMs": 48130,
         "programs": {
           "ready": 64,
           "after": 64
@@ -177,27 +177,27 @@
         "phases": {
           "practice": {
             "drawCalls": 69,
-            "triangles": 776089,
+            "triangles": 773089,
             "longFrames": 124,
             "frameTimeP95Ms": 150
           },
           "practice-complication": {
             "drawCalls": 63,
             "triangles": 769404,
-            "longFrames": 8,
-            "frameTimeP95Ms": 116.6
+            "longFrames": 9,
+            "frameTimeP95Ms": 116.8
           }
         },
-        "longFrames": 132,
-        "maxFrameMs": 900,
+        "longFrames": 133,
+        "maxFrameMs": 800,
         "heapMB": {
           "start": 17.4,
           "end": 20.2,
-          "growthPct": 16.3
+          "growthPct": 16.2
         }
       },
       {
-        "runMs": 48355,
+        "runMs": 47847,
         "programs": {
           "ready": 64,
           "after": 64
@@ -205,61 +205,74 @@
         "phases": {
           "practice": {
             "drawCalls": 69,
-            "triangles": 776089,
-            "longFrames": 126,
-            "frameTimeP95Ms": 150
+            "triangles": 773089,
+            "longFrames": 121,
+            "frameTimeP95Ms": 133.3
           },
           "practice-complication": {
             "drawCalls": 63,
             "triangles": 769404,
-            "longFrames": 9,
-            "frameTimeP95Ms": 100.1
-          }
-        },
-        "longFrames": 135,
-        "maxFrameMs": 867,
-        "heapMB": {
-          "start": 17.5,
-          "end": 20.2,
-          "growthPct": 15.4
-        }
-      },
-      {
-        "runMs": 47225,
-        "programs": {
-          "ready": 64,
-          "after": 64
-        },
-        "phases": {
-          "practice": {
-            "drawCalls": 69,
-            "triangles": 774490,
-            "longFrames": 119,
+            "longFrames": 8,
             "frameTimeP95Ms": 116.7
-          },
-          "practice-complication": {
-            "drawCalls": 64,
-            "triangles": 769405,
-            "longFrames": 10,
-            "frameTimeP95Ms": 116.6
           }
         },
         "longFrames": 129,
-        "maxFrameMs": 800,
+        "maxFrameMs": 917,
         "heapMB": {
           "start": 17.5,
           "end": 20.1,
           "growthPct": 15
         }
+      },
+      {
+        "runMs": 48127,
+        "programs": {
+          "ready": 64,
+          "after": 64
+        },
+        "phases": {
+          "practice": {
+            "drawCalls": 69,
+            "triangles": 773089,
+            "longFrames": 123,
+            "frameTimeP95Ms": 133.3
+          },
+          "practice-complication": {
+            "drawCalls": 63,
+            "triangles": 769404,
+            "longFrames": 9,
+            "frameTimeP95Ms": 116.6
+          }
+        },
+        "longFrames": 132,
+        "maxFrameMs": 833,
+        "heapMB": {
+          "start": 17.6,
+          "end": 20.3,
+          "growthPct": 15.4
+        }
       }
     ],
     "heapMethod": "Each practice run starts on a freshly reloaded page (by choice: in-place restart exists since T860): heap (after CDP HeapProfiler.collectGarbage) is read at the same points of each reloaded run — practice ready (start) and after the debrief closed (end). Gate: acrossRunGrowthPct = run-3 end vs run-1 end. perRunGrowthPct (end vs start; includes the lazy debrief chunk) is informational.",
     "perRunGrowthPct": [
-      16.3,
-      15.4,
-      15
+      16.2,
+      15,
+      15.4
     ],
-    "acrossRunGrowthPct": -0.5
+    "acrossRunGrowthPct": 0.5
+  },
+  "bullectomy": {
+    "preset": "high",
+    "readyMs": 1002,
+    "transferMB": 5.5,
+    "programs": {
+      "ready": 13,
+      "after": 13
+    },
+    "drawCalls": 24,
+    "triangles": 181294,
+    "frameTimeP95Ms": 16.7,
+    "longFrames": 0
   },
   "pass": {
     "programs": true,

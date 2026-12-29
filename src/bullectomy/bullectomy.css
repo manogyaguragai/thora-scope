@@ -1,0 +1,321 @@
+/* Bullectomy screen. Tokens only (src/ui/tokens.css): same surfaces, borders and radii as the lobectomy shell. */
+.bull {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  display: grid;
+  grid-template:
+    'top top top' auto
+    'left stage right' minmax(0, 1fr) / minmax(200px, 1fr) minmax(0, auto) minmax(200px, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-2);
+  overflow: auto;
+}
+.bull button {
+  font: inherit;
+  color: inherit;
+}
+.bull h1,
+.bull h2,
+.bull p {
+  margin: 0;
+}
+.bull [hidden] {
+  display: none;
+}
+
+.bull-top {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+.bull-brand {
+  font-weight: 600;
+}
+.bull .bull-title {
+  margin-right: auto;
+  font-size: var(--font-size-body);
+  font-weight: 400;
+  color: var(--color-muted);
+}
+.bull-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.bull-button,
+.bull-top .operations-link {
+  padding: var(--space-1) var(--space-2);
+  background: var(--color-elevated);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--ease-out);
+}
+.bull-button:hover {
+  border-color: var(--color-accent);
+}
+.bull-button[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.bull-tools .bull-button {
+  flex: 1;
+  padding-inline: var(--space-1);
+}
+
+.bull-side {
+  align-self: start;
+  max-height: 100%;
+  overflow-y: auto;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+.bull-left {
+  grid-area: left;
+}
+.bull-right {
+  grid-area: right;
+  justify-self: end;
+}
+.bull-heading {
+  font-size: var(--font-size-small);
+  font-weight: 400;
+  color: var(--color-muted);
+}
+.bull-steps {
+  list-style: none;
+  counter-reset: step;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.bull-steps li {
+  counter-increment: step;
+  padding: var(--space-1);
+  border-radius: var(--radius-sm);
+  color: var(--color-muted);
+}
+.bull-steps li::before {
+  content: counter(step);
+  display: inline-block;
+  width: var(--space-3);
+}
+.bull-steps li[data-state='current'] {
+  background: var(--color-elevated);
+  color: var(--color-text);
+  font-weight: 600;
+}
+.bull-steps li[data-state='done'] {
+  color: var(--color-accent);
+}
+.bull-steps li[data-state='done']::before {
+  content: '✓';
+}
+.bull-keys {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px var(--space-1);
+  margin: 0;
+  font-size: var(--font-size-small);
+  color: var(--color-muted);
+}
+.bull-keys dt {
+  color: var(--color-text);
+}
+.bull-keys dd {
+  margin: 0;
+}
+
+.bull-stage {
+  grid-area: stage;
+  container-type: size;
+  position: relative;
+  height: 100%;
+  aspect-ratio: 1;
+  max-width: 100%;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.bull-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  cursor: none;
+}
+/* Optics: light falls off toward the rim and the edge of the picture is soft, as through a real scope. */
+.bull-lens {
+  position: absolute;
+  inset: -1px;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    transparent 72%,
+    color-mix(in srgb, var(--color-bg) 12%, transparent) 88%,
+    color-mix(in srgb, var(--color-bg) 45%, transparent) 97.5%,
+    var(--color-bg) 100%
+  );
+  pointer-events: none;
+}
+.bull-tags {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.bull-tags span {
+  position: absolute;
+  white-space: nowrap;
+  padding: 2px var(--space-1);
+  background: var(--color-surface-label);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-small);
+}
+.bull-message {
+  position: absolute;
+  left: 50%;
+  bottom: 5%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 74%;
+  padding: var(--space-1) var(--space-2);
+  text-align: center;
+  background: var(--color-surface-overlay);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  pointer-events: none;
+}
+.bull-message[data-tone='warn'] {
+  color: var(--color-warning);
+}
+.bull-message[data-tone='bad'] {
+  border-color: var(--color-danger);
+}
+
+.bull .bull-action {
+  position: relative;
+  overflow: hidden;
+  min-height: 56px;
+  background: var(--color-accent);
+  color: var(--color-bg);
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: none;
+}
+.bull .bull-action:disabled {
+  background: var(--color-elevated);
+  color: var(--color-muted);
+  cursor: default;
+}
+.bull-action-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--color-text);
+  opacity: 0.45;
+  transform: scaleX(0);
+  transform-origin: left;
+}
+.bull-action-text {
+  position: relative;
+}
+.bull-meter {
+  height: var(--space-1);
+  overflow: hidden;
+  background: var(--color-elevated);
+  border-radius: var(--radius-sm);
+}
+.bull-meter-bar {
+  display: block;
+  height: 100%;
+  background: var(--color-accent);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+.bull-meter-bar[data-tone='warn'] {
+  background: var(--color-warning);
+}
+.bull-meter-bar[data-tone='bad'] {
+  background: var(--color-danger);
+}
+.bull-note {
+  font-size: var(--font-size-small);
+  color: var(--color-muted);
+}
+
+.bull-end {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  pointer-events: none;
+}
+.bull-card {
+  box-sizing: border-box;
+  width: min(320px, 76cqw);
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  pointer-events: auto;
+}
+.bull-card h2 {
+  font-size: var(--font-size-body);
+  font-weight: 600;
+}
+.bull-results {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px var(--space-2);
+  margin: var(--space-2) 0;
+}
+.bull-results dt {
+  color: var(--color-muted);
+}
+.bull-results dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.bull-primary {
+  width: 100%;
+}
+
+/* Narrow or portrait windows: picture first, then instruments, then steps. */
+@media (max-width: 900px), (max-aspect-ratio: 11/10) {
+  .bull {
+    grid-template: 'top' auto 'stage' auto 'right' auto 'left' auto / minmax(0, 1fr);
+    align-content: start;
+  }
+  .bull-top {
+    flex-wrap: wrap;
+  }
+  .bull-stage {
+    justify-self: center;
+    width: min(100%, 70dvh);
+    height: auto;
+  }
+  .bull-side {
+    max-width: none;
+    max-height: none;
+  }
+}

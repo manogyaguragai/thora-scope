@@ -9,6 +9,7 @@ import { describe, expect, test } from 'vitest';
 const DIST = 'dist';
 const SRC = 'assets_src';
 const MODELS = ['instruments.opt.glb', 'tex_1k.glb', 'tex_2k.glb', 'thorax_sim.opt.glb'];
+const MODEL_FILES = ['bullectomy.bin', ...MODELS]; // the bullectomy's packed geometry (scripts/pack-bullectomy.mjs)
 // T1100: the owner's slice-1 blockout (slice1_package prompt §1: copied unchanged to public/slice1/, loaded only
 // with ?slice=s1) is the one model allowed outside models/.
 const SLICE_MODELS = [join('slice1', 's1_blockout.glb')];
@@ -40,8 +41,8 @@ describe.skipIf(!existsSync(DIST))('dist/ release contents', () => {
     expect(dist.filter((p) => hashes.has(sha(p))).map((p) => relative(DIST, p))).toEqual([]);
   });
 
-  test(`models/ holds only ${MODELS.join(', ')}; no other model anywhere`, () => {
-    expect(visible(join(DIST, 'models')).sort()).toEqual(MODELS);
+  test(`models/ holds only ${MODEL_FILES.join(', ')}; no other model anywhere`, () => {
+    expect(visible(join(DIST, 'models')).sort()).toEqual(MODEL_FILES);
     const models = dist.filter((p) => MODEL_EXT.test(p)).map((p) => relative(DIST, p));
     expect(models.sort()).toEqual([...MODELS.map((m) => join('models', m)), ...SLICE_MODELS].sort());
   });

@@ -12,7 +12,7 @@ test('OT room shows in the outside view, hides in the scope view, no new program
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
-  await page.goto('/');
+  await page.goto('/?op=lobectomy');
   await page.waitForFunction(() => window.__perf?.ready === true, null, { timeout: 120_000 });
   const programs = await page.evaluate(() => window.__perf.programs);
   expect(await page.evaluate(() => [window.__sim.rig?.mode, window.__sim.room?.visible])).toEqual([

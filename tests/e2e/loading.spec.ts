@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('loading screen paints within 1 s of navigation', async ({ page }) => {
-  await page.goto('/', { waitUntil: 'commit' });
+  await page.goto('/?op=lobectomy', { waitUntil: 'commit' });
   await expect(page.locator('#loading .lens')).toBeVisible();
   const fcp = await page
     .waitForFunction(() => performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? 0)
@@ -57,7 +57,7 @@ test('?nowebgl2 shows the WebGL2-missing card', async ({ page }) => {
 
 test('quality override from the help overlay persists across reload', async ({ page }) => {
   // playwright.config seeds { preset: 'low', locked: true }; the control must show it, then switch to medium.
-  await page.goto('/');
+  await page.goto('/?op=lobectomy');
   await page.waitForFunction(() => window.__perf?.ready === true, null, { timeout: 120_000 });
   const openHelp = (): Promise<void> => page.getByRole('button', { name: 'Keyboard shortcuts' }).click();
   await openHelp();
@@ -91,7 +91,7 @@ test('normal load reaches ready and removes the loading screen', async ({ page }
     if (m.type() === 'error') errors.push(m.text());
     if (/preload/i.test(m.text())) unusedPreloads.push(m.text()); // "preloaded ... but not used" (glb, font)
   });
-  await page.goto('/');
+  await page.goto('/?op=lobectomy');
   await page.waitForFunction(() => window.__perf?.ready === true, null, { timeout: 120_000 });
   await expect(page.locator('#loading')).toHaveCount(0);
   // the glb + font preloads must be consumed by the loader's fetch / @font-face (one request each)

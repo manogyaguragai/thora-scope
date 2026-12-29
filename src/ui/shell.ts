@@ -1,6 +1,7 @@
 // App layout shell (§6.7): overlay regions over the full-bleed canvas. Plain DOM (ADR-007).
 // The shell root ignores pointer events; only its panels take them, so the canvas stays interactive elsewhere.
 import { config } from '../core/config';
+import { operationsLink } from './operationsLink';
 import './panels.css';
 
 export const SHELL_MODES = [
@@ -135,7 +136,7 @@ export function mountShell(host: HTMLElement, onModeSelect: (mode: ShellMode) =>
   help.type = 'button';
   help.textContent = '?';
   help.setAttribute('aria-label', 'Keyboard shortcuts');
-  top.append(name, nav, views, vents, help);
+  top.append(name, nav, views, vents, operationsLink(), help);
 
   const [railPanel, rail] = collapsible('rail', 'Steps', 'Guided walkthrough steps');
   const [inspectorPanel, inspector] = collapsible('inspector', 'Inspector');

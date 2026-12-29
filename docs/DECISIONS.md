@@ -76,3 +76,12 @@ the on-screen ones. Post-FX targets warm via `registerWarmupHook`.
 - Decision (T831): the Teaching palette follows the STS convention: pulmonary artery blue, pulmonary vein red, bronchus ivory, nerves yellow, lymph nodes grey-purple; systemic veins (SVC, azygos, IVC, brachiocephalic) navy, darker than the PA. ADR-012's plum vein is superseded. Realistic stays the default (ADR-013). Still colour / retint / rim only, so switching compiles nothing.
 - Tissue class, cautery-dissectable, start-hidden, heartbeat pulse weight and step focus come from `src/content/anatomy.json` `structures`, not from name patterns; all detail is triplanar in rest-pose object space (no UVs). So a new model with the same names needs no code change. The heartbeat pulse is a vertex push along the normal: weight × 0.6 mm × state.heartbeat, one shared uniform. The T807 normal fix is skipped on meshes that ship morph normals.
 - Status: pending clinician review (exact hues).
+
+## ADR-015 Two operations, one site: chooser first, then load only that operation
+- Context: owner request 2026-12-29: add the right bullectomy; on load the user picks the operation, then its exact models load.
+- Decision: `/` shows a chooser that is static HTML in index.html. `?op=lobectomy` / `?op=bullectomy` open an operation; older lobectomy links (`view`, `step`, `mode`, …) still open the lobectomy. An inline script in `<head>` sets `<html data-op>` and preloads that operation's model before first paint; `src/boot.ts` imports `src/main.ts` or `src/bullectomy/`. Changing operation is a full page load, so nothing of the first one stays in memory.
+- The bullectomy shares `src/core` (quality, adaptive resolution, perf), the loading screen and tokens.css. Its scene, simulation and UI are separate: its geometry blends stored poses in its own shader and has other axes (x = head, y = posterior, z = up), so the lobectomy's morphs, materials and ports do not apply.
+- Data: `public/models/bullectomy.bin` is packed by `scripts/pack-bullectomy.mjs`. The initial-JS budget (250 KB gzip) is now checked per operation.
+- Look (2026-12-29, first run on a real graphics card): lung ripples come from the noise texture directly, not from screen-space differences, which gave beaded glints and dark hairlines on thin triangles. Look values are in `bull.look`. The scope's soft rim is a CSS overlay (`.bull-lens`).
+- To stay within 250 KB, `src/core/tierBenchmark.ts` is fetched in the warm-up stage, on a first visit only.
+- Status: surgical look, limits and wording of the bullectomy pending clinician review.

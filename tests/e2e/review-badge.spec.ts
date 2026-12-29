@@ -12,7 +12,7 @@ test('loading screen has no review badge', async ({ page }) => {
 
 test('guided caption, physiology lab and quiz have no review badge', async ({ page }) => {
   test.setTimeout(300_000);
-  await page.goto('/');
+  await page.goto('/?op=lobectomy');
   await page.waitForFunction(() => window.__perf?.ready === true, null, { timeout: 120_000 });
   await expect(page.locator('.guided-caption')).toBeVisible();
   await expect(page.getByText(BADGE)).toHaveCount(0);

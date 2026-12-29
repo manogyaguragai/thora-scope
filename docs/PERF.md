@@ -255,6 +255,20 @@ are script-driven headless numbers, NOT user fps. Raw: `qa/perf-<tier>.json`, `q
 
 Open: Medium and up show ~125 long frames per practice run (Low ~9); worth a look on a real laptop before release.
 
+## Bullectomy (2026-12-29, ADR-015)
+Intel UHD (Raptor Lake-P, ANGLE/OpenGL), 1920×1080 window (979 px round picture), headed, 143 Hz display, apex held and
+moved in the close view, production build:
+
+| Quality | fps | frame p95 |
+|---|---|---|
+| Low | 143 | 7.0 ms |
+| Medium | 127 | 13.9 ms |
+| High | 128 | 13.9 ms |
+
+Full operation in perf:probe (High, 1280×720): ready 1.0 s, transfer 5.5 MB, 13 → 13 programs, peak 24 draw calls /
+181,294 triangles, 0 long frames. The probe now runs this once and fails on any new program. NVIDIA card not measured
+(PRIME offload fell back to software GL under automation).
+
 ## Probe log (history)
 Appended by every perf:probe run (newest last). Kept for trend history only; the table above is current.
 SwiftShader entries are software GL: their times are meaningless.
@@ -6439,3 +6453,37 @@ SwiftShader entries are software GL: their times are meaningless.
 - practice run 2: 48 s · programs 64 → 64 · 69 calls / 776089 tris peak (complication 63 / 769404) · p95 150 ms · 135 long (max 867 ms) · heap 17.5 → 20.2 MB (15.4 %)
 - practice run 3: 47 s · programs 64 → 64 · 69 calls / 774490 tris peak (complication 64 / 769405) · p95 116.7 ms · 129 long (max 800 ms) · heap 17.5 → 20.1 MB (15 %)
 - practice heap: run 1 → 3 end -0.5 % (gate, budget < 10 %); per run 16.3 / 15.4 / 15 % (informational, incl. lazy debrief chunk); reload per run, see qa/perf.json heapMethod
+
+### 2026-12-29T11:14:40.263Z PASS (headless real GPU (ANGLE/OpenGL), preset medium, 1280×720, script: orbit + window.__sim.probeScript (guided steps 1–9, rig, outside, OLV, clamp, X-ray, M4) + 3 practice runs (PA01→PA33 + 1 complication))
+- FCP 56 ms · ready 4633 ms · transfer 25.58 MB
+- programs 64 → 64 · textures 128 (≈ 86.4 MB)
+- tier benchmark 756 ms · high 7.5 ms/frame → high
+- ready: 101 draw calls, 1544834 tris, p95 16.7 ms, 1 long
+- orbit: 102 draw calls, 1544835 tris, p95 16.7 ms, 0 long
+- scope-step1: 61 draw calls, 1269694 tris, p95 16.7 ms, 0 long
+- scope-step2: 49 draw calls, 732775 tris, p95 16.7 ms, 0 long
+- scope-step3: 53 draw calls, 745158 tris, p95 16.7 ms, 0 long
+- scope-step4: 55 draw calls, 652030 tris, p95 16.8 ms, 1 long
+- scope-step5: 55 draw calls, 671230 tris, p95 16.7 ms, 0 long
+- scope-step6: 55 draw calls, 643070 tris, p95 16.7 ms, 1 long
+- scope-step7: 62 draw calls, 727793 tris, p95 16.7 ms, 0 long
+- scope-step8: 64 draw calls, 729610 tris, p95 16.7 ms, 0 long
+- scope-step9: 34 draw calls, 554997 tris, p95 16.7 ms, 0 long
+- scope-rig: 34 draw calls, 554997 tris, p95 16.7 ms, 0 long
+- outside: 102 draw calls, 1564828 tris, p95 16.7 ms, 0 long
+- olv: 103 draw calls, 1564829 tris, p95 16.7 ms, 0 long
+- clamp: 103 draw calls, 1564829 tris, p95 16.7 ms, 0 long
+- xray: 103 draw calls, 1564829 tris, p95 16.7 ms, 0 long
+- opacity-cutaway: 103 draw calls, 1564829 tris, p95 16.7 ms, 0 long
+- m4-scope: 114 draw calls, 1532022 tris, p95 16.7 ms, 0 long
+- m4-tools: 54 draw calls, 764769 tris, p95 16.7 ms, 1 long
+- m4-cautery: 106 draw calls, 1526144 tris, p95 16.7 ms, 1 long
+- m4-staple: 54 draw calls, 761457 tris, p95 16.8 ms, 1 long
+- m4-outside-hands: 98 draw calls, 1057135 tris, p95 16.8 ms, 1 long
+- heap 17.6 → 19.6 MB
+- long frames 7 (max 233 ms), fps 32.1, frame p95 16.7 ms — NOT representative (headless, test-driven)
+- practice run 1: 48 s · programs 64 → 64 · 69 calls / 773089 tris peak (complication 63 / 769404) · p95 150 ms · 133 long (max 800 ms) · heap 17.4 → 20.2 MB (16.2 %)
+- practice run 2: 48 s · programs 64 → 64 · 69 calls / 773089 tris peak (complication 63 / 769404) · p95 133.3 ms · 129 long (max 917 ms) · heap 17.5 → 20.1 MB (15 %)
+- practice run 3: 48 s · programs 64 → 64 · 69 calls / 773089 tris peak (complication 63 / 769404) · p95 133.3 ms · 132 long (max 833 ms) · heap 17.6 → 20.3 MB (15.4 %)
+- practice heap: run 1 → 3 end 0.5 % (gate, budget < 10 %); per run 16.2 / 15 / 15.4 % (informational, incl. lazy debrief chunk); reload per run, see qa/perf.json heapMethod
+- bullectomy (full operation, high): ready 1002 ms · transfer 5.5 MB · programs 13 → 13 · 24 calls / 181294 tris peak · p95 16.7 ms · 0 long

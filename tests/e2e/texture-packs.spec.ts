@@ -19,7 +19,7 @@ for (const [tier, file] of TIERS)
     page.on('request', (r) => PACK.test(r.url()) && packs.push(new URL(r.url()).pathname));
     page.on('console', (m) => m.text().startsWith('[texpack]') && log.push(m.text()));
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.goto(`/?quality=${tier}`);
+    await page.goto(`/?op=lobectomy&quality=${tier}`);
     await page.waitForFunction(() => window.__perf?.ready === true, null, { timeout: 180_000 });
     expect(errors).toEqual([]);
     expect(packs).toEqual([`/models/${file}`]);

@@ -12,7 +12,7 @@ test('no request leaves the local server (load, ready, mode switch)', async ({ p
     if (NETWORK_PROTOCOLS.includes(u.protocol) && u.origin !== local) foreign.push(r.url());
   });
 
-  await page.goto('/');
+  await page.goto('/?op=lobectomy');
   await page.waitForFunction(() => window.__perf?.ready === true, null, { timeout: 120_000 });
   await page.click('button[data-mode=physiology]');
   await expect(page.getByRole('region', { name: 'Physiology lab' })).toBeVisible();

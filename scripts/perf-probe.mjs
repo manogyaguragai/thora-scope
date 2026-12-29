@@ -2,7 +2,7 @@
 // runs a scripted sequence (orbit, guided steps, X-ray, M4 phases) then 3 full practice runs with a complication,
 // and asserts 0 new shader programs after "ready" on every page + < 10 % practice heap growth run 1 → 3 (CONTEXT §6.10).
 // Writes qa/perf.json and appends a summary to the end of docs/PERF.md ("## Probe log (history)").
-/* global URL, window, document, PointerEvent, PerformanceObserver, requestAnimationFrame */
+/* global URL, window, document, PointerEvent, PerformanceObserver, requestAnimationFrame, performance */
 import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -162,6 +162,7 @@ const RLL = 'lung_lower_lobe_right';
 const FIRE_MS = 2500; // stapler close + fire + open + margin
 // T1003: steps 2–3 state actions (layers, free window, limit) complete from the dissection state: waited for.
 const STATE_TIMEOUT_MS = 15_000;
+const BULL_STEP_TIMEOUT_MS = 30_000; // one move of the bullectomy run
 const TWEEN_MS = 1800; // practice result tween + margin
 const SHORT_MS = 400;
 const BLEED_MS = 3000; // complication phase: ooze + view reddening on screen
@@ -385,6 +386,82 @@ async function practiceRun(page, cdp) {
   };
 }
 
+/** ADR-015: one full bullectomy (grasp → lift → two firings → wedge clear) on its own page, steered through the
+ *  same pointer + act() path as the mouse. Own phases, own program count; no practice / heap gate. */
+async function bullectomyRun(context, port, errors) {
+  const page = await context.newPage();
+  watchErrors(page, errors);
+  const sizes = [];
+  page.on('requestfinished', (r) =>
+    sizes.push(r.sizes().then((s) => s.responseBodySize + s.responseHeadersSize)),
+  );
+  await page.addInitScript(instrument, LONG_FRAME_MS);
+  const t0 = Date.now();
+  await page.goto(`http://localhost:${port}/?op=bullectomy&perf${QUALITY && `&quality=${QUALITY}`}`);
+  await page.waitForFunction(() => window.__perf?.ready === true, null, { timeout: READY_TIMEOUT_MS });
+  const readyMs = Date.now() - t0;
+  await sleep(SETTLE_MS);
+  const programs = () => page.evaluate(() => window.__bull.renderer.info.programs.length);
+  const before = await programs();
+  await page.evaluate(async (timeoutMs) => {
+    const { sim, view } = window.__bull;
+    const { state, pointer, line } = sim;
+    const p = line.P0.clone();
+    /** Hold the pointer on a world point (or a point on the staple line) until ok(). */
+    const until = (name, place, ok) =>
+      new Promise((resolve, reject) => {
+        window.__probe.phase = `bullectomy-${name}`;
+        const end = performance.now() + timeoutMs;
+        const tick = () => {
+          place(p);
+          p.project(view.camera);
+          Object.assign(pointer, { x: p.x, y: p.y, inside: true });
+          if (ok()) resolve();
+          else if (performance.now() > end) reject(new Error(`bullectomy: ${name} timed out`));
+          else requestAnimationFrame(tick);
+        };
+        tick();
+      });
+    const at = (x, y, z) => (q) => q.set(x, y, z);
+    const across = (d) => (q) => q.copy(line.P0).addScaledVector(line.u, d);
+    const fire = async (d) => {
+      sim.act(true); // close
+      await until('close', across(d), () => state.clamp >= 1);
+      sim.act(true); // hold
+      await until('fire', across(d), () => state.fired);
+      sim.act(false);
+      await until('slider', across(d), () => state.slide < 0.02);
+      sim.act(true); // open
+    };
+    await until('grasp', at(0.346, 0.0015, 1.122), () => sim.canGrasp());
+    sim.act(true);
+    await until('lift', at(0.3625, -0.002, 1.1555), () => state.lift > 0.97);
+    sim.setTool('staple');
+    await until('first', across(0.018), () => sim.inPlace());
+    await fire(0.018);
+    await until('reload', across(-0.09), () => state.loaded);
+    await until('second', across(0.043), () => sim.inPlace());
+    await fire(0.043);
+    await until('clear', at(0.33, -0.03, 1.185), () => state.done);
+    window.__probe.phase = '';
+  }, BULL_STEP_TIMEOUT_MS);
+  const after = await programs();
+  const probe = await page.evaluate(() => window.__probe);
+  const preset = (await readPerf(page)).preset;
+  await page.close();
+  const phases = Object.values(probe.phases);
+  return {
+    preset,
+    readyMs,
+    transferMB: toMB((await Promise.all(sizes)).reduce((a, b) => a + b, 0)),
+    programs: { ready: before, after },
+    drawCalls: Math.max(...phases.map((p) => p.drawCalls)),
+    triangles: Math.max(...phases.map((p) => p.triangles)),
+    frameTimeP95Ms: p95(phases.flatMap((p) => p.dts)),
+    longFrames: probe.longFrames,
+  };
+}
+
 async function main() {
   const { port, proc } = await startServer();
   const browser = await chromium.launch({ args: CHROMIUM_ARGS });
@@ -443,6 +520,7 @@ async function main() {
       }
       await pPage.close();
     }
+    const bullectomy = await bullectomyRun(context, port, errors);
     const ends = runs.map((r) => r.heapMB.end);
     const practice = {
       runs,
@@ -459,7 +537,9 @@ async function main() {
       { phase: '', drawCalls: 0, triangles: 0 },
     );
     const programsOk =
-      after.programs === before.programs && runs.every((r) => r.programs.after === r.programs.ready);
+      after.programs === before.programs &&
+      runs.every((r) => r.programs.after === r.programs.ready) &&
+      bullectomy.programs.after === bullectomy.programs.ready;
     // per-run growth: informational; no practice runs (PERF_PRACTICE_RUNS=0) → no heap gate
     const heapOk = !runs.length || practice.acrossRunGrowthPct < HEAP_BUDGET_PCT;
     const result = {
@@ -489,6 +569,7 @@ async function main() {
       fpsHeadless: +after.fps.toFixed(1),
       frameTimeP95Ms: p95(allDts), // all rAF deltas over the scripted phases
       practice,
+      bullectomy,
       pass: { programs: programsOk, heap: heapOk, errors: errors.length === 0 },
       errors,
     };
@@ -500,7 +581,9 @@ async function main() {
       `- ${k}: ${p.drawCalls} draw calls, ${p.triangles} tris, p95 ${p.frameTimeP95Ms} ms, ${p.longFrames} long`;
     const runLine = (r, i) =>
       `- practice run ${i + 1}: ${Math.round(r.runMs / 1000)} s · programs ${r.programs.ready} → ${r.programs.after} · ${r.phases.practice?.drawCalls} calls / ${r.phases.practice?.triangles} tris peak (complication ${r.phases['practice-complication']?.drawCalls} / ${r.phases['practice-complication']?.triangles}) · p95 ${r.phases.practice?.frameTimeP95Ms} ms · ${r.longFrames} long (max ${r.maxFrameMs} ms) · heap ${r.heapMB.start} → ${r.heapMB.end} MB (${r.heapMB.growthPct} %)`;
-    console.log(['', ...Object.entries(phases).map(phaseLine), ...runs.map(runLine)].join('\n'));
+    const b = bullectomy;
+    const bullLine = `- bullectomy (full operation, ${b.preset}): ready ${b.readyMs} ms · transfer ${b.transferMB} MB · programs ${b.programs.ready} → ${b.programs.after} · ${b.drawCalls} calls / ${b.triangles} tris peak · p95 ${b.frameTimeP95Ms} ms · ${b.longFrames} long`;
+    console.log(['', ...Object.entries(phases).map(phaseLine), ...runs.map(runLine), bullLine].join('\n'));
     console.log(
       `programs ${before.programs} → ${after.programs} · peak ${peak.drawCalls} calls (${peak.phase}) · p95 ${result.frameTimeP95Ms} ms · heap across runs ${practice.acrossRunGrowthPct} %`,
     );
@@ -518,13 +601,14 @@ async function main() {
       runs.length
         ? `- practice heap: run 1 → 3 end ${practice.acrossRunGrowthPct} % (gate, budget < ${HEAP_BUDGET_PCT} %); per run ${practice.perRunGrowthPct.join(' / ')} % (informational, incl. lazy debrief chunk); reload per run, see qa/perf.json heapMethod`
         : '- practice skipped (PERF_PRACTICE_RUNS=0)',
+      bullLine,
       '',
     ].join('\n');
     appendFileSync(`${ROOT}docs/PERF.md`, md);
 
     if (!programsOk) {
       console.error(
-        `FAIL: shader programs changed after ready: ${before.programs} → ${after.programs}; practice ${runs.map((r) => `${r.programs.ready} → ${r.programs.after}`).join(', ')}`,
+        `FAIL: shader programs changed after ready: ${before.programs} → ${after.programs}; practice ${runs.map((r) => `${r.programs.ready} → ${r.programs.after}`).join(', ')}; bullectomy ${b.programs.ready} → ${b.programs.after}`,
       );
       failed = true;
     }

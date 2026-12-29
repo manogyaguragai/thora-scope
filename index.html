@@ -12,9 +12,127 @@
       type="font/woff2"
       crossorigin
     />
-    <link rel="preload" href="/models/thorax_sim.opt.glb" as="fetch" crossorigin />
+    <!-- Which operation? Runs before first paint: ?op=, or an older lobectomy deep link, skips the chooser.
+         Only the chosen operation's model is preloaded. Loader: src/boot.ts. -->
+    <script>
+      (() => {
+        const MODELS = {
+          lobectomy: '/models/thorax_sim.opt.glb',
+          bullectomy: '/models/bullectomy.bin',
+        };
+        const TITLES = {
+          lobectomy: 'Right middle lobectomy · ThoraScope',
+          bullectomy: 'Right bullectomy · ThoraScope',
+        };
+        const LOBECTOMY_LINKS =
+          'view scope step mode palette debug perf holdload failload nowebgl2 slice tune'.split(' ');
+        const q = new URLSearchParams(location.search);
+        let op = q.get('op');
+        if (!Object.hasOwn(MODELS, op ?? '')) op = LOBECTOMY_LINKS.some((k) => q.has(k)) ? 'lobectomy' : null;
+        if (!op) return;
+        document.documentElement.dataset.op = op;
+        document.title = TITLES[op];
+        if (q.has('holdload') || q.has('failload') || q.has('nowebgl2')) return;
+        const link = document.createElement('link');
+        Object.assign(link, { rel: 'preload', as: 'fetch', crossOrigin: 'anonymous', href: MODELS[op] });
+        document.head.append(link);
+      })();
+    </script>
     <!-- Critical CSS for the loading screen (§6.9): paints before the JS bundle runs. Values come from tokens.css. -->
     <style>
+      html:not([data-op]) #loading,
+      html[data-op] #chooser,
+      html[data-op='lobectomy'] [data-for='bullectomy'],
+      html[data-op='bullectomy'] [data-for='lobectomy'] {
+        display: none;
+      }
+      .chooser {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: safe center;
+        overflow-y: auto;
+        box-sizing: border-box;
+        gap: clamp(var(--space-3), 5vh, var(--space-6));
+        padding: var(--space-3);
+      }
+      .chooser header {
+        text-align: center;
+      }
+      .chooser h1 {
+        margin: 0;
+        font-size: clamp(var(--font-size-title), 5vh, 52px);
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        line-height: 1.1;
+      }
+      .chooser header p {
+        margin: var(--space-1) 0 0;
+        font-size: 16px;
+        color: var(--color-muted);
+      }
+      .chooser ul {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: var(--space-3);
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .operation {
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        width: min(clamp(320px, 25vw, 460px), calc(100vw - 2 * var(--space-3)));
+        height: 100%;
+        padding: var(--space-3);
+        color: var(--color-text);
+        text-align: center;
+        text-decoration: none;
+        background: var(--color-surface);
+        border: var(--border-width) solid var(--color-border);
+        border-radius: var(--radius-lg);
+        transition: background-color var(--motion-base) var(--ease-out);
+      }
+      .operation:hover {
+        background: var(--color-elevated);
+      }
+      .operation img {
+        width: min(100%, 38vh, 400px);
+        height: auto;
+        aspect-ratio: 1;
+        border-radius: 50%;
+        background: var(--color-bg);
+        /* the lit rim of the scope: brightens on the operation under the pointer or focus */
+        outline: 2px solid var(--color-border);
+        outline-offset: 5px;
+        transition: outline-color var(--motion-base) var(--ease-out);
+      }
+      .operation:hover img,
+      .operation:focus-visible img {
+        outline-color: var(--color-accent);
+      }
+      .operation strong {
+        margin-top: var(--space-3);
+        font-size: 22px;
+        letter-spacing: -0.01em;
+        font-weight: 600;
+      }
+      .operation span {
+        max-width: 40ch;
+        margin-top: var(--space-1);
+        line-height: 1.5;
+        color: var(--color-muted);
+      }
+      .operation .size {
+        margin-top: auto;
+        padding-top: var(--space-2);
+        font-size: var(--font-size-small);
+      }
       .loading {
         position: fixed;
         inset: 0;
@@ -151,6 +269,30 @@
     </style>
   </head>
   <body>
+    <main id="chooser" class="chooser">
+      <header>
+        <h1>ThoraScope</h1>
+        <p>Choose an operation</p>
+      </header>
+      <ul>
+        <li>
+          <a class="operation" data-op="lobectomy" href="/?op=lobectomy">
+            <img src="/images/op-lobectomy.webp" width="440" height="440" alt="" />
+            <strong>Right middle lobectomy</strong>
+            <span>VATS, anterior approach. Guided walkthrough, practice, explore, physiology and quiz.</span>
+            <span class="size">9 steps · 20 to 26 MB</span>
+          </a>
+        </li>
+        <li>
+          <a class="operation" data-op="bullectomy" href="/?op=bullectomy">
+            <img src="/images/op-bullectomy.webp" width="440" height="440" alt="" />
+            <strong>Right bullectomy</strong>
+            <span>VATS for spontaneous pneumothorax. Lift the apex and staple below the bullae.</span>
+            <span class="size">5 steps · about 6 MB</span>
+          </a>
+        </li>
+      </ul>
+    </main>
     <div id="loading" class="loading">
       <div
         id="load-lens"
@@ -167,7 +309,8 @@
         </svg>
         <div class="lens-text">
           <h1>ThoraScope</h1>
-          <p class="subtitle">VATS right middle lobectomy simulator</p>
+          <p class="subtitle" data-for="lobectomy">VATS right middle lobectomy simulator</p>
+          <p class="subtitle" data-for="bullectomy">VATS right bullectomy simulator</p>
           <p id="load-stage" class="stage">Starting…</p>
         </div>
       </div>
@@ -180,6 +323,6 @@
       </div>
     </div>
     <div id="app"></div>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/boot.ts"></script>
   </body>
 </html>

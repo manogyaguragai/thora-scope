@@ -5,6 +5,12 @@ Section numbers are kept so briefs can say "CONTEXT §6.4".
 
 ---
 
+## Second operation: right bullectomy (owner request 2026-12-29)
+The site now holds two operations behind a start page. Everything below specifies the **lobectomy**. The right
+bullectomy (`/?op=bullectomy`, `src/bullectomy/`) follows ADR-015 in `docs/DECISIONS.md`: own scene, axes, simulation
+and screen; shared quality presets, loading screen, tokens (§9) and performance rules (§6.10). Its tunable values are
+in `src/bullectomy/config.ts` (`rules` = what a surgeon may change, `look` = surface appearance).
+
 ## 6. Product requirements
 **Audience:** medical students / junior surgical trainees. **Patient:** left lateral decubitus (right side up), one-lung ventilation.
 **Learning goals:** (1) RML hilar anatomy: middle lobe vein (V4/V5), bronchus (B4/B5), arteries (A4/A5), nodes 4R/7/10R/11R/12R, phrenic & vagus nerves, azygos, SVC, fissures. (2) Anterior-approach sequence (book ch. 32 and video §13 agree): inspect → retract upper+middle lobes, clear mediastinal pleura bluntly, protect phrenic → isolate the middle lobe vein branches and divide them (preserve upper lobe vein) → tension the bronchus, peanut dissection, open interlobar fissure pleura with cautery, remove node beside the bronchus → blunt clamp around bronchus, test ventilation, staple via a port with good angle → expose and divide the 1–2 middle lobe artery branches (leader-guided stapler or individually) → complete minor/major fissure with stapler, flipping the lobe to keep the residual bronchus above the stapler → bag and remove via access incision → (optional) paratracheal/subcarinal node clearance, chest tube → water test of the bronchial stump at ~20 cmH₂O. (3) OLV, the bronchus clamp/test-ventilation check, and why port/retraction choice matters.

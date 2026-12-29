@@ -38,7 +38,7 @@ test('Guided walkthrough mode: Next through steps 1–9, captions match, PageUp/
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
-  await page.goto('/');
+  await page.goto('/?op=lobectomy');
   await page.waitForFunction(() => window.__perf?.ready === true, null, { timeout: 120_000 });
   const bar = page.getByRole('region', { name: 'Guided walkthrough' });
   const title = bar.getByRole('heading');
@@ -95,7 +95,7 @@ test('Guided walkthrough mode: Next through steps 1–9, captions match, PageUp/
 
 test('guided layout: all rail steps visible and clickable at 1280×720 and 1024×640', async ({ page }) => {
   test.setTimeout(300_000);
-  await page.goto('/');
+  await page.goto('/?op=lobectomy');
   await page.waitForFunction(() => window.__perf?.ready === true, null, { timeout: 120_000 });
   const bar = page.getByRole('region', { name: 'Guided walkthrough' });
   const more = bar.getByRole('button', { name: 'More' });
@@ -134,7 +134,7 @@ test('T847a: guided steps enter the scope view (a later O-key Outside holds); hi
   page,
 }) => {
   test.setTimeout(300_000);
-  await page.goto('/'); // opens on the theatre (outside)
+  await page.goto('/?op=lobectomy'); // opens on the theatre (outside)
   await page.waitForFunction(() => window.__perf?.ready === true, null, { timeout: 120_000 });
   const target = () => page.evaluate(() => window.__sim.rig?.target);
   const bar = page.getByRole('region', { name: 'Guided walkthrough' });

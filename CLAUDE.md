@@ -1,6 +1,7 @@
 # ThoraScope — VATS RML Lobectomy Simulator
 
-Browser simulator of a VATS right middle lobectomy (anterior approach) for students/junior trainees.
+Browser simulator of two VATS operations for students/junior trainees: right middle lobectomy (anterior approach)
+and right bullectomy for spontaneous pneumothorax. The start page offers both; only the chosen one is loaded (ADR-015).
 Vite + TypeScript (strict) + three.js (pinned) + three-mesh-bvh. Static site, no backend.
 
 ## Read order (resume from files alone)
@@ -16,7 +17,8 @@ Vite + TypeScript (strict) + three.js (pinned) + three-mesh-bvh. Static site, no
 - NEVER deploy anywhere. Hosting is the owner's business and is not documented in this repo.
 - NEVER edit anything in `assets_src/` (read-only inputs, gitignored).
 - NEVER paste book text/figures or transcript lines verbatim into the app. Paraphrase. (No "Pending clinician review" badges in the UI: removed by user request 2026-11-05.)
-- NEVER ship ref-frames (or anything from `assets_src/`) in the build. Only `public/models/thorax_sim.opt.glb` + decoders.
+- NEVER ship ref-frames (or anything from `assets_src/`) in the build. Only `public/models/thorax_sim.opt.glb`,
+  `public/models/bullectomy.bin` + decoders.
 - No external network calls at runtime; no CDNs; no analytics.
 - Config, not magic numbers (`src/core/config.ts`, `src/scene/materials.config.ts`, `src/core/keybindings.ts`).
 - NO GIT COMMITS by the orchestrator or any agent (user instruction, overrides the kickoff). Never run `git commit`,
@@ -99,4 +101,5 @@ Parallel agents share port 4173: ALWAYS wrap browser runs in the lock, e.g.
 `src/core` renderer/loop/config/keybindings/quality/perf · `src/scene` loader/materials/morphs/cameras/lights/postfx ·
 `src/sim` state/steps/physiology/scope/ports/instruments/hands/hotbar/actions/pools/practice/complications ·
 `src/ui` loading screen, hotbar, panels · `src/content` text, labels, tips, practice_actions.json, quiz ·
+`src/boot.ts` picks the operation · `src/bullectomy` the bullectomy (own scene, sim, UI; shares core, loading screen, tokens) ·
 `public/models`, `public/decoders` · `tests/unit`, `tests/e2e` · `scripts/` · `docs/` · `qa/`.

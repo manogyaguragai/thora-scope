@@ -6,7 +6,7 @@ test('help overlay: ? opens the binding list, Esc closes', async ({ page }) => {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
-  await page.goto('/');
+  await page.goto('/?op=lobectomy');
   await page.waitForFunction(() => window.__perf?.ready === true, null, { timeout: 120_000 });
 
   await page.keyboard.press('Shift+Slash');

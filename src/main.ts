@@ -16,7 +16,6 @@ import { config } from './core/config';
 import { armReady } from './core/perf';
 import { pickQuality, saveBenchResult } from './core/quality';
 import type { QualityName, QualityPick } from './core/quality';
-import { runTierBenchmark } from './core/tierBenchmark';
 import { setContactShadowEnabled } from './scene/contactShadow';
 import { createRenderer, holdRendering, releaseRendering, requestRender, startLoop } from './core/renderer';
 import {
@@ -318,6 +317,7 @@ async function main(): Promise<void> {
   // result steps this session down now via the no-recompile downgrade path (a higher one waits for the reload).
   if (pick.benchmark)
     registerWarmupHook(async (r) => {
+      const { runTierBenchmark } = await import('./core/tierBenchmark'); // first visit only (initial-JS budget)
       const b = await runTierBenchmark(r, scene, camera, pick.gpuClass);
       saveBenchResult({ tier: b.tier, gpu: pick.gpu });
       const ms = Object.entries(b.frameMs).map(([q, t]) => `${q} ${t.toFixed(1)}`);

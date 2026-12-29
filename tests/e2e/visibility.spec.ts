@@ -8,7 +8,7 @@ const IDLE_MS = 600;
 test('hidden tab and render gate stop renders; requestRender draws exactly one', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto('/');
+  await page.goto('/?op=lobectomy');
   await page.waitForFunction(() => window.__perf?.ready === true, null, { timeout: 120_000 });
 
   const a = await renders(page);

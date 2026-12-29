@@ -5,6 +5,11 @@ Legend: [ ] todo · [~] in progress · [q-owner] QA passed, awaiting owner visua
 Rules: NO git commits by anyone (the user commits + pushes; HEAD moves between batches — diff against the commit before your batch) · parallel builders OK on disjoint files, small anchored edits on shared ones (src/app/wireM4.ts, src/core/config.ts) · browser runs wrapped in `flock /tmp/claude-1000/thorascope-e2e.lock` with a distinct `E2E_PORT` · never start servers manually, never wrap runs in `timeout`, delete temp specs, stop your own background runs before reporting · agents never write to `assets_src/` (the user copies new models there).
 Fast gates BEFORE any long run: `rtk proxy npx prettier --check .` (plain `npx prettier --check` via the rtk hook falsely reports clean) · `npx eslint .` · `npx tsc --noEmit` · `npx vitest run` — then `npm run check` (≈11 min) in the background while doing other work.
 
+### Right bullectomy + operation chooser (2026-12-29, ADR-015) — BUILT, awaiting owner review and commit
+- [q-owner] T1140 Owner package applied on texture_revamp; `/` = chooser, `/?op=lobectomy|bullectomy`; look pass on real GPU; covers, perf probe, docs. Frames: `qa/screenshots/bullectomy/`.
+- [ ] Later, not started: theatre, ports, retrieval bag, abrasion, leak test, talc, drain.
+- Known red, not from this change: slice-1 '60 s idle' unit test; retraction.spec.ts:86 (fails 5/6 on c3b8897, 3/6 here).
+
 ### RESUME HERE — Slice 1 (scope in, grasp, retract RML) — started 2026-12-03 03:30Z; caps 4 h / 50 M tokens (80 % stop at 06:42Z)
 - Spec of record: `slice1_package/CLAUDE_CODE_PROMPT_slice1.md` (owner prompt 2026-12-02) + `docs/slice1/*.md`. Inputs copied unchanged to `public/slice1/` (never edit). Task section "Slice 1" below. Report → `docs/SLICE1_REPORT.md`.
 - Rules for this batch: steps run sequentially (one builder, then ONE fresh QA); no critic/self-scoring loops; 2 failures → stop that step. Everything behind `?slice=s1`; flag off = app unchanged. New code lives in `src/slice1/`; src/main.ts gets one lazy hook only.
